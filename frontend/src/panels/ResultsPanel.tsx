@@ -46,6 +46,7 @@ export function ResultsPanel() {
   const clearCulls = useMapStore((s) => s.clearCulls);
   const tierFilter = useMapStore((s) => s.tierFilter);
   const proxFilter = useMapStore((s) => s.proxFilter);
+  const flowFilter = useMapStore((s) => s.flowFilter);
   const mapRanges = useMapStore((s) => s.mapRanges);
   const econMetric = useMapStore((s) => s.econMetric);
   const setEconMetric = useMapStore((s) => s.setEconMetric);
@@ -89,7 +90,7 @@ export function ResultsPanel() {
       continue;
     }
     // the map's screen (tier / proximity / every range), one definition: map/screen.ts
-    if (!stickPasses(s, { tiers: tierFilter, prox: proxFilter, ranges: mapRanges })) { filtered++; continue; }
+    if (!stickPasses(s, { tiers: tierFilter, prox: proxFilter, ranges: mapRanges, flow: flowFilter })) { filtered++; continue; }
     const r = rows.get(bench) ?? { bench, n: 0, nV: 0, nP: 0, oil: 0, gas: 0, water: 0, latKft: 0, oilForFt: 0, econ: [], unpriced: 0 };
     r.n++;
     if (tier === "validated") r.nV++; else r.nP++;

@@ -115,3 +115,30 @@ export function deckLabel(deckId: string, wti?: number | null, hh?: number | nul
   const m = /^wti(\d+)_hh(\d+(?:\.\d+)?)$/.exec(deckId);
   return m ? `WTI $${m[1]} / HH $${m[2]}` : deckId;
 }
+
+// Flow-unit screen (backend app/box_locations.py flow_columns; engineering_db sql/81). BOX sets stick
+// density one bench at a time; the stored screen flags WHOLE bench rows where a 300 ft TVD window of
+// a DSU plans 2 or more laterals above the most drilled in those benches within 5 mi. A flagged
+// location is still inventory and keeps its forecast and econ: the flag is a screen, never a class.
+export type FlowChoice = "row" | "either" | "reviewer";
+export type FlowFilter = "all" | "hide" | "only";
+export const FLOW_CHOICES: FlowChoice[] = ["row", "either", "reviewer"];
+export const FLOW_COLORS: Record<FlowChoice, string> = { row: "#dc2626", either: "#f59e0b", reviewer: "#a855f7" };
+export const FLOW_CLEAR_COLOR = "#94a3b8";
+export const FLOW_LABELS: Record<FlowChoice, string> = {
+  row: "flagged: least drilled precedent in its window",
+  either: "flagged: either / or with a substitute bench",
+  reviewer: "flagged: BS3_S or WCXY, reviewer's choice",
+};
+export const FLOW_FILTER_LABELS: Record<FlowFilter, string> = { all: "All", hide: "Hide flagged", only: "Only flagged" };
+export const FLOW_HINT =
+  "Flow-unit screen: a 300 ft TVD window of the DSU plans 2 or more laterals above the most drilled in those benches within 5 mi; "
+  + "the whole bench row with the least precedent is flagged. Flagged locations are still inventory and keep their BOX forecast and econ.";
+// One line for a hover / table cell.
+export function flowText(flow: string | null | undefined, over?: number | null, alt?: string | null): string {
+  if (!flow) return "";
+  const o = over != null ? `window ${Number(over).toFixed(1)} laterals over` : "window over";
+  if (flow === "reviewer") return `flagged, ${o}; or ${alt ?? "its pair"}: reviewer's choice`;
+  if (flow === "either") return `flagged, ${o}; either / or with ${alt ?? "a substitute bench"}`;
+  return `flagged, ${o}`;
+}

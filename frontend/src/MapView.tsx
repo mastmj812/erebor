@@ -29,6 +29,7 @@ import {
 import { tileEconMetrics } from "./map/screen";
 import {
   BOX_STICK_OUT, BOX_STICK_STATUSES, ECON_METRICS, EUR_UNIT, MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, TIER_OF_COVERAGE, deckLabel,
+  flowText,
   type EconMetric,
 } from "./api/boxMap";
 import { DrawingController, bboxToPolygon, type GeoJsonPolygon } from "./map/drawing";
@@ -203,6 +204,7 @@ export function MapView() {
   const notCoveredShown = useMapStore((s) => s.notCoveredShown);
   const tierFilter = useMapStore((s) => s.tierFilter);
   const proxFilter = useMapStore((s) => s.proxFilter);
+  const flowFilter = useMapStore((s) => s.flowFilter);
   const mapRanges = useMapStore((s) => s.mapRanges);
   const appMode = useMapStore((s) => s.appMode);
   const highgrade = useMapStore((s) => s.highgrade);
@@ -615,14 +617,14 @@ export function MapView() {
     const map = mapRef.current;
     if (!map) return;
     const filt = stickFilter({
-      showPdp, notCovered: notCoveredShown, tiers: tierFilter, prox: proxFilter, ranges: mapRanges,
+      showPdp, notCovered: notCoveredShown, tiers: tierFilter, prox: proxFilter, ranges: mapRanges, flow: flowFilter,
       excludedFormations, units: unitFilter, formationFilter,
     });
     const { solid, dashed } = splitLineFilters(filt);
     if (map.getLayer(POINTS_LAYER)) map.setFilter(POINTS_LAYER, filt);
     if (map.getLayer(LINES_LAYER)) map.setFilter(LINES_LAYER, solid);
     if (map.getLayer(LINES_NOBOX_LAYER)) map.setFilter(LINES_NOBOX_LAYER, dashed);
-  }, [showPdp, notCoveredShown, tierFilter, proxFilter, mapRanges,
+  }, [showPdp, notCoveredShown, tierFilter, proxFilter, flowFilter, mapRanges,
       excludedFormations, formationFilter, unitFilter, styleLoaded]);
 
   // -------- color mode: BOX EUR/ft, econ, coverage, or Blue Ox bench --------
@@ -809,6 +811,12 @@ function padPopupHtml(p: Record<string, unknown>, metric: string, agg: string, e
   const proxRow = npAsIs + npHc + npNo > 0
     ? `<tr><td>PDP proximity</td><td>${fmtInt(npAsIs)} ≤ 1 parent · ${fmtInt(npHc)} multi-parent${hcRange} · ${fmtInt(npNo)} no precedent</td></tr>`
     : "";
+  // flow-unit screen: flagged locations in the DSU and the oil they carry, beside the DSU's forecast oil
+  const nFlow = Number(p.n_flow ?? 0);
+  const flowRow = nFlow > 0
+    ? `<tr><td>Flow-unit screen</td><td>${fmtInt(nFlow)} flagged${p.flow_oil_eur != null && p.pad_oil_eur != null
+      ? ` · ${(Number(p.flow_oil_eur) / 1e6).toFixed(2)} of ${(Number(p.pad_oil_eur) / 1e6).toFixed(2)} MMbbl oil` : ""}</td></tr>`
+    : "";
   const acresRow = p.acres == null ? "" : `<tr><td>Acres</td><td>${fmtInt(p.acres)}</td></tr>`;
   const nParts = Number(p.n_parts ?? 1);
   const shapeRow = p.geom_source === "stick_hull_330ft"
@@ -825,6 +833,7 @@ function padPopupHtml(p: Record<string, unknown>, metric: string, agg: string, e
         ${shapeRow}
         ${covRows}
         ${proxRow}
+        ${flowRow}
       </table>
       <div class="count" style="margin:2px 0 0">click for the BOX workup + gunbarrel</div>
     </div>`;
@@ -884,6 +893,9 @@ function popupHtml(
   const prox = p.prox_outcome
     ? `<tr><td>Proximity</td><td>${esc(String(p.prox_outcome).replaceAll("_", " "))}${p.prox_factor != null ? ` · oil × ${Number(p.prox_factor).toFixed(3)}` : ""}</td></tr>`
     : "";
+  const flow = typeof p.flow === "string"
+    ? `<tr><td>Flow-unit screen</td><td>${esc(flowText(p.flow, p.flow_over == null ? null : Number(p.flow_over), p.flow_alt == null ? null : String(p.flow_alt)))}</td></tr>`
+    : "";
   let econ = "";
   const econShown = ECON_METRICS.filter((m) => `econ_${m.value}` in p);
   if (tier && econShown.length) {
@@ -909,6 +921,7 @@ function popupHtml(
         ${boxRow}
         ${tier ? perFt("oil") + perFt("gas") + perFt("water") : ""}
         ${prox}
+        ${flow}
         ${econ}
         ${nightly}
         ${operator}

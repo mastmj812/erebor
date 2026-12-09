@@ -50,6 +50,7 @@ export function ProductionView(_props: { width?: number; height?: number }) {
   const formationFilter = useMapStore((s) => s.formationFilter);
   const tierFilter = useMapStore((s) => s.tierFilter);
   const proxFilter = useMapStore((s) => s.proxFilter);
+  const flowFilter = useMapStore((s) => s.flowFilter);
   const mapRanges = useMapStore((s) => s.mapRanges);
   const sel = useMapStore((s) => s.selection);
   const prod = useMapStore((s) => s.production);
@@ -65,7 +66,7 @@ export function ProductionView(_props: { width?: number; height?: number }) {
   // The profile's location set = the map's: the server applies the bench filter and tiers; the
   // proximity and range screens (map/screen.ts) go as exclusions with the culls. `screenKey`
   // marks the loaded profile stale when the screen changes after it was loaded.
-  const screenKey = JSON.stringify([formationFilter, tierFilter, proxFilter, mapRanges]);
+  const screenKey = JSON.stringify([formationFilter, tierFilter, proxFilter, flowFilter, mapRanges]);
   const loadedKey = useRef<string | null>(null);
   const screenStale = prod != null && loadedKey.current != null && loadedKey.current !== screenKey;
 
@@ -75,7 +76,7 @@ export function ProductionView(_props: { width?: number; height?: number }) {
     try {
       const screened = (sel?.sticks ?? [])
         .filter((s) => s.kind === "LOCATION" && isForecastClass(s.coverage)
-          && !stickPasses(s, { tiers: tierFilter, prox: proxFilter, ranges: mapRanges }))
+          && !stickPasses(s, { tiers: tierFilter, prox: proxFilter, ranges: mapRanges, flow: flowFilter }))
         .map((s) => s.stick_id);
       const key = screenKey;
       const p = await fetchBoxProfile(aoi, basin, rule, [...excludedSticks, ...screened], formationFilter, tierFilter);

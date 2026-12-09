@@ -16,6 +16,7 @@ import {
   MAP_COVERAGE_ORDER,
   TIER_OF_COVERAGE,
   type EconMetric,
+  type FlowFilter,
   type Tier,
 } from "../api/boxMap";
 import { PROX_OUTCOME_GROUP, type ProxGroup } from "../api/highgrade";
@@ -63,7 +64,8 @@ export function stickValue(s: SelectionStick, m: RangeMetric): number | null {
   return typeof k === "number" ? round(k / 1000, 1) : null;
 }
 
-export interface ScreenOpts { tiers: Tier[]; prox: ProxGroup[]; ranges: MapRange[] }
+// `flow` = the flow-unit screen (api/boxMap): "hide" drops flagged locations, "only" keeps only them.
+export interface ScreenOpts { tiers: Tier[]; prox: ProxGroup[]; ranges: MapRange[]; flow?: FlowFilter }
 
 const coveragesOf = (tiers: Tier[]) => tiers.map((t) => (t === "validated" ? "covered" : "covered_provisional"));
 const outcomesOf = (prox: ProxGroup[]) => Object.entries(PROX_OUTCOME_GROUP).filter(([, g]) => prox.includes(g)).map(([k]) => k);
@@ -74,9 +76,12 @@ export function passesForecastScreen(
   proxOutcome: string | null | undefined,
   valueOf: (m: RangeMetric) => number | null,
   o: ScreenOpts,
+  flow?: string | null,
 ): boolean {
   const t = coverage ? TIER_OF_COVERAGE[coverage] : undefined;
   if (!t || !o.tiers.includes(t)) return false;
+  if (o.flow === "hide" && flow) return false;
+  if (o.flow === "only" && !flow) return false;
   if (o.prox.length && !(proxOutcome && o.prox.includes(PROX_OUTCOME_GROUP[proxOutcome]))) return false;
   return activeRanges(o.ranges).every((r) => {
     const v = valueOf(r.metric);
@@ -85,13 +90,15 @@ export function passesForecastScreen(
 }
 
 export const stickPasses = (s: SelectionStick, o: ScreenOpts) =>
-  passesForecastScreen(s.coverage, s.prox_outcome, (m) => stickValue(s, m), o);
+  passesForecastScreen(s.coverage, s.prox_outcome, (m) => stickValue(s, m), o, s.flow);
 
 // MapLibre form of passesForecastScreen, over the tile properties (MVT omits NULLs, so
 // "no value" is `!has`).
 export function forecastScreenExpr(o: ScreenOpts): unknown[] {
   const all: unknown[] = ["all", ["in", ["coalesce", ["get", "coverage"], ""], ["literal", coveragesOf(o.tiers)]]];
   if (o.prox.length) all.push(["in", ["coalesce", ["get", "prox_outcome"], ""], ["literal", outcomesOf(o.prox)]]);
+  if (o.flow === "hide") all.push(["!", ["has", "flow"]]);   // MVT omits NULLs: no property = not flagged
+  if (o.flow === "only") all.push(["has", "flow"]);
   for (const r of activeRanges(o.ranges)) {
     const p = tileProp(r.metric);
     const v = ["to-number", ["get", p]];

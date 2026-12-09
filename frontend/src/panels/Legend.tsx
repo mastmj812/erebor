@@ -3,6 +3,11 @@ import { useEffect } from "react";
 import {
   COVERAGE_COLORS,
   EUR_UNIT,
+  FLOW_CHOICES,
+  FLOW_CLEAR_COLOR,
+  FLOW_COLORS,
+  FLOW_HINT,
+  FLOW_LABELS,
   FORECAST_COVERAGE,
   MAP_COVERAGE_LABELS,
   MAP_COVERAGE_ORDER,
@@ -87,6 +92,23 @@ export function Legend() {
           Counts = the basin&rsquo;s locations in BOX&rsquo;s record run (sticks BOX never screened carry no count).
           Dashed classes carry no BOX forecast — never a zero. Classes are BOX&rsquo;s and our reconciliation&rsquo;s, never Novi&rsquo;s tags.
         </div>
+      </div>
+    );
+  }
+
+  if (colorMode === "flow") {
+    return (
+      <div className="panel legend">
+        <h3>Flow-unit screen</h3>
+        {FLOW_CHOICES.map((k) => (
+          <div className="item" key={k}>
+            <span className="swatch" style={{ background: FLOW_COLORS[k] }} />
+            <span className="legend-label">{FLOW_LABELS[k]}</span>
+          </div>
+        ))}
+        <div className="item"><span className="swatch" style={{ background: FLOW_CLEAR_COLOR }} /><span className="legend-label">BOX forecast, not flagged</span></div>
+        <div className="item"><span className="swatch" style={{ background: PDP_COLOR }} /><span className="legend-label">PDP (producing context)</span></div>
+        <div style={{ fontSize: 11, color: "#71717a", marginTop: 4 }}>{FLOW_HINT} The screen drops whole rows only; where both rows have precedent, thin by the &ldquo;laterals over&rdquo; in the hover.</div>
       </div>
     );
   }

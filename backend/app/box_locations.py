@@ -148,7 +148,10 @@ def box_joins(a: str, bench: str = "fb.formation_blueox") -> str:
         # the PUD's bench is in a BOX pool (bench_scope.member_benches; DISTINCT so a
         # bench listed in two pools could never multiply rows).
         "LEFT JOIN (SELECT DISTINCT basin, unnest(member_benches) AS bench FROM box.bench_scope) bsm "
-        f"ON bsm.basin = {a}.basin AND bsm.bench = {bench}"
+        f"ON bsm.basin = {a}.basin AND bsm.bench = {bench} "
+        # flow-unit screen of the basin's record screen (engineering_db sql/81): one row per
+        # FLAGGED stick (PK (screen_id, location_id), one record screen per basin) -> no multiplying
+        f"LEFT JOIN box.stick_screen_record ff ON ff.location_id = {a}.stick_id AND ff.basin = {a}.basin"
     )
 
 
@@ -187,6 +190,39 @@ def map_coverage_sql(a: str) -> str:
     )
 
 
+# --- flow-unit screen (engineering_db docs/box_sticks/flow-units-2026-12-08) ------------------
+# BOX sets stick density one bench at a time, so adjacent benches each get full credit. The
+# stored screen flags WHOLE bench rows where a 300 ft TVD window of a DSU plans 2 or more
+# laterals above the most drilled in those benches within 5 mi. It is a screen, not a class:
+# a flagged stick is still inventory, keeps its forecast and its econ, and stays in every
+# count unless the user hides it. `flow` = how firm the row choice is:
+#   row       the rule picked the row with the least drilled precedent
+#   either    a substitute bench could give way in its place (flow_alt)
+#   reviewer  BS3_S or WCXY: no order holds between them (flow_alt names the other)
+# Shown only on sticks that still count as inventory (the screen is a batch on one pull; the
+# nightly status moves under it). NULL = not flagged; MVT then omits the property.
+FLOW_CHOICES: tuple[str, ...] = ("row", "either", "reviewer")
+FLOW_INVENTORY = "('open', 'permitted', 'pending')"
+
+
+def flow_sql(a: str) -> str:
+    """The flow-unit flag of a curated.erebor_locations row `a` (alias `ff` from box_joins)."""
+    return (f"(CASE WHEN {a}.category <> 'PDP' AND COALESCE({a}.recon_status, 'open') IN {FLOW_INVENTORY} "
+            "THEN ff.choice END)")
+
+
+def flow_columns(a: str, reason: bool = False) -> list[str]:
+    """Select-list items: `flow`, `flow_over` (laterals the window is over its cap; what a reviewer
+    would thin by) and `flow_alt` (the alternate row(s), '/'-joined); `flow_reason` on request."""
+    on = f"{flow_sql(a)} IS NOT NULL"
+    cols = [f"{flow_sql(a)} AS flow",
+            f"CASE WHEN {on} THEN round(ff.laterals_over::numeric, 1)::float8 END AS flow_over",
+            f"CASE WHEN {on} THEN array_to_string(ff.alternate_benches, '/') END AS flow_alt"]
+    if reason:
+        cols.append(f"CASE WHEN {on} THEN ff.reason END AS flow_reason")
+    return cols
+
+
 def tile_columns(a: str, econ_metrics: tuple[str, ...] = ()) -> str:
     """The BOX properties a Map tile carries per stick (select-list fragment over the
     box_joins / econ_join aliases). Rounded so the MVT value pool stays small; MVT drops
@@ -200,6 +236,7 @@ def tile_columns(a: str, econ_metrics: tuple[str, ...] = ()) -> str:
           for s in EUR_STREAMS),
         "bpp.outcome AS prox_outcome",
         PROX_FACTOR_SHOWN.format(v="round(bso.prox_factor::numeric, 3)::float8"),
+        *flow_columns(a),
     ]
     for m in econ_metrics:
         col = ECON_METRICS[m]["col"]  # whitelisted: KeyError before any SQL
@@ -230,6 +267,7 @@ def selection_columns(a: str, with_econ: bool) -> str:
         "bso.eur / NULLIF(bso.eur_per_kft, 0) AS lat_basis_kft",
         "bpp.outcome AS prox_outcome",
         PROX_FACTOR_SHOWN.format(v="bso.prox_factor"),
+        *flow_columns(a, reason=True),
     ]
     if with_econ:
         cols += [f"be.{m['col']} AS econ_{k}" for k, m in ECON_METRICS.items()]

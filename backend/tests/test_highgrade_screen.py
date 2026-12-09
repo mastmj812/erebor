@@ -100,7 +100,7 @@ def test_bench_and_prox_filters():
     assert [b.key for b in expanding] == ["formation_blueox", "prox"]
     with pytest.raises(ValidationError):
         HighgradeFilters(prox=["bogus"])
-    assert set(HighgradeFilters.model_fields) == {"formation_blueox", "prox", "ranges"}  # no Novi tier / operator
+    assert set(HighgradeFilters.model_fields) == {"formation_blueox", "prox", "flow", "ranges"}  # no Novi tier / operator
 
 
 def test_population_is_every_stick_minus_our_realized():

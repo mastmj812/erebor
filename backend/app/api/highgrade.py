@@ -51,7 +51,7 @@ from sqlalchemy.orm import Session
 
 from app.box_locations import (
     ECON_METRICS, EUR_STREAMS, FORECAST_IN_SQL, LEG_COLUMNS, MAP_COVERAGE_CLASSES, PROX_GROUPS, box_joins,
-    dsu_polygons_sql, econ_case, econ_join, econ_provenance, kind_sql, leg_join, line_columns, map_coverage_sql,
+    dsu_polygons_sql, econ_case, econ_join, econ_provenance, flow_sql, kind_sql, leg_join, line_columns, map_coverage_sql,
     record_run,
 )
 from app.db import get_session
@@ -221,6 +221,9 @@ class HighgradeFilters(BaseModel):
     formation_blueox: list[str] | None = None
     # PDP-proximity outcome groups (box_locations.PROX_GROUPS)
     prox: list[Literal["as_is", "haircut", "no_precedent"]] | None = None
+    # flow-unit screen (box_locations.flow_sql): "hide" drops flagged locations, "only" keeps
+    # only them; None = all (flagged locations are inventory and are valued like any other)
+    flow: Literal["hide", "only"] | None = None
     # numeric ranges keyed by a whitelisted BOX_RANGES / ECON_RANGES key -> [min, max]
     ranges: dict[str, tuple[float | None, float | None]] = Field(default_factory=dict)
 
@@ -260,6 +263,12 @@ def build_filters(filters: HighgradeFilters, econ: bool) -> tuple[list[str], dic
         clauses.append("bpp.outcome IN :prox")
         params["prox"] = [o for g in filters.prox for o in PROX_GROUPS[g]]
         expanding.append(bindparam("prox", expanding=True))
+
+    # flow-unit screen: an explicit screen on the stored flag (constants only, no bind)
+    if filters.flow == "hide":
+        clauses.append(f"{flow_sql('el')} IS NULL")
+    elif filters.flow == "only":
+        clauses.append(f"{flow_sql('el')} IS NOT NULL")
 
     return clauses, params, expanding
 
@@ -349,8 +358,14 @@ def pads_sql(metric: str, agg: str, filt_sql: str, econ: bool) -> str:
     cov_cols += "".join(f", count(*) FILTER (WHERE bpp.outcome IN {_in_list(o)}) AS np_{g}" for g, o in PROX_GROUPS.items())
     cov_cols += (f", min(bpp.factor) FILTER (WHERE bpp.outcome IN {hc}) AS prox_min"
                  f", max(bpp.factor) FILTER (WHERE bpp.outcome IN {hc}) AS prox_max")
+    # flow-unit screen per pad: flagged locations, and the stored oil EUR (bbl) of the flagged
+    # ones that carry a forecast, beside the pad's whole forecast oil EUR — "with and without"
+    fl = f"{flow_sql('el')} IS NOT NULL"
+    cov_cols += (f", count(*) FILTER (WHERE {fl}) AS n_flow"
+                 f", sum(bso.eur) FILTER (WHERE {fl} AND bp.coverage IN {FORECAST_IN_SQL}) AS flow_oil_eur"
+                 f", sum(bso.eur) FILTER (WHERE bp.coverage IN {FORECAST_IN_SQL}) AS pad_oil_eur")
     extra = [*(f"nc_{c}" for c in HG_COVERAGE_CLASSES), *(f"nv_{t}" for t in _TIERS),
-             *(f"np_{g}" for g in PROX_GROUPS), "prox_min", "prox_max"]
+             *(f"np_{g}" for g in PROX_GROUPS), "prox_min", "prox_max", "n_flow", "flow_oil_eur", "pad_oil_eur"]
     sel = "".join(f", a.{x}" for x in extra)
     props = "".join(f", '{x}', {x}" for x in extra)
     summary = (
@@ -361,6 +376,9 @@ def pads_sql(metric: str, agg: str, filt_sql: str, econ: bool) -> str:
         + ", 'proximity_counts', (SELECT json_build_object("
         + ", ".join(f"'{g}', COALESCE(sum(np_{g}), 0)" for g in PROX_GROUPS)
         + ", 'factor_min', min(prox_min), 'factor_max', max(prox_max)) FROM agg)"
+        + ", 'flow_counts', (SELECT json_build_object('flagged', COALESCE(sum(n_flow), 0), "
+        "'pads', count(*) FILTER (WHERE n_flow > 0), 'flagged_oil_eur', COALESCE(sum(flow_oil_eur), 0), "
+        "'oil_eur', COALESCE(sum(pad_oil_eur), 0)) FROM agg)"
     )
     return f"""
         WITH agg AS (

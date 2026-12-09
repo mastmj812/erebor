@@ -4,10 +4,13 @@ import {
   ECON_METRICS,
   EUR_STREAMS,
   EUR_UNIT,
+  FLOW_FILTER_LABELS,
+  FLOW_HINT,
   MAP_COVERAGE_LABELS,
   PROX_FILTER_GROUPS,
   deckLabel,
   type EconMetric,
+  type FlowFilter,
 } from "../api/boxMap";
 import { PROX_GROUP_LABELS, fetchBoxMeta, type ProxGroup } from "../api/highgrade";
 import { selectByPolygon, uploadDeals } from "../api/select";
@@ -39,6 +42,8 @@ export function Controls() {
   const toggleTier = useMapStore((s) => s.toggleTier);
   const proxFilter = useMapStore((s) => s.proxFilter);
   const toggleProx = useMapStore((s) => s.toggleProx);
+  const flowFilter = useMapStore((s) => s.flowFilter);
+  const setFlowFilter = useMapStore((s) => s.setFlowFilter);
   const eurStream = useMapStore((s) => s.eurStream);
   const setEurStream = useMapStore((s) => s.setEurStream);
   const econMetric = useMapStore((s) => s.econMetric);
@@ -227,6 +232,15 @@ export function Controls() {
         />
       </div>
 
+      <div style={{ marginTop: 8 }} title={FLOW_HINT}>
+        <div className="count" style={{ margin: "0 0 3px" }}>Flow-unit screen</div>
+        <div className="seg">
+          {(["all", "hide", "only"] as FlowFilter[]).map((f) => (
+            <button key={f} className={flowFilter === f ? "active" : ""} onClick={() => setFlowFilter(f)}>{FLOW_FILTER_LABELS[f]}</button>
+          ))}
+        </div>
+      </div>
+
       <div style={{ marginTop: 10 }}>
         <ChipGroup
           label="Benches BOX forecasts"
@@ -266,6 +280,7 @@ export function Controls() {
         <button className={colorMode === "econ" ? "active" : ""} onClick={() => setColorMode("econ")}>Econ</button>
         <button className={colorMode === "coverage" ? "active" : ""} onClick={() => setColorMode("coverage")}>Coverage</button>
         <button className={colorMode === "bench" ? "active" : ""} onClick={() => setColorMode("bench")}>Bench</button>
+        <button className={colorMode === "flow" ? "active" : ""} onClick={() => setColorMode("flow")} title={FLOW_HINT}>Flow flag</button>
       </div>
       {colorMode === "eur" && (
         <div className="seg sm" style={{ marginTop: 4 }}>

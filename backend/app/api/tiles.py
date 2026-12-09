@@ -17,7 +17,8 @@ BOX properties per stick: `coverage` (NULL on PDP — producing context, never
 forecast; app.box_locations.map_coverage_sql), `water_tier`, `oil_eur_ft` / `gas_eur_ft` / `water_eur_ft` (per FOOT),
 `prox_outcome`, `prox_factor` (only when it is not exactly 1: D113 factors sit <= 1,
 D150's run above 1 too — box_locations.PROX_FACTOR_SHOWN). A not-covered stick has no EUR
-property at all (MVT omits NULLs) — never a zero.
+property at all (MVT omits NULLs) — never a zero. `flow` / `flow_over` / `flow_alt` = the
+flow-unit screen (box_locations.flow_columns): present only on a flagged inventory stick.
 
 `econ` (optional, `?econ=<metric>[,<metric>...]&deck=<deck_id>`): the whitelisted
 columns of Steven's the map needs (the color metric + any econ range), one property

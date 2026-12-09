@@ -10,7 +10,7 @@ import type {
   AccVintages,
   AccWellDetail,
 } from "./api/accuracy";
-import type { BoxLegend, EconMetric, EurStream, Tier } from "./api/boxMap";
+import type { BoxLegend, EconMetric, EurStream, FlowFilter, Tier } from "./api/boxMap";
 import type { BoxMeta, HighgradeFilters, ProxGroup } from "./api/highgrade";
 import type { LocationWorkup } from "./api/workup";
 import type { MapRange, RangeMetric } from "./map/screen";
@@ -116,6 +116,8 @@ export interface SelectionStick {
   lat_basis_kft: number | null;         // lateral behind the stored per-kft (lateral-weighted rollups)
   prox_outcome: string | null;
   prox_factor: number | null;
+  // flow-unit screen (null = not flagged): how firm the row choice is, laterals the window is over, the alternate row(s)
+  flow?: string | null; flow_over?: number | null; flow_alt?: string | null; flow_reason?: string | null;
   econ_pv0?: number | null; econ_pv10?: number | null; econ_pv15?: number | null; econ_pv20?: number | null;
   econ_pv25?: number | null; econ_pv30?: number | null; econ_irr?: number | null; econ_be_wti?: number | null;
   econ_capex?: number | null; econ_unpriced_reason?: string | null;
@@ -162,6 +164,8 @@ export interface HighgradeResult {
   coverage_counts: Record<string, number>; // screened locations per coverage class
   // screened locations per PDP-proximity outcome group + the haircut factor range (D112–D116)
   proximity_counts: { as_is: number; haircut: number; no_precedent: number; factor_min: number | null; factor_max: number | null };
+  // flow-unit screen over the screened population: flagged locations, DSUs holding one, their forecast oil EUR (bbl) and the whole
+  flow_counts?: { flagged: number; pads: number; flagged_oil_eur: number; oil_eur: number };
   box_run: { run_id: number; report_version: string; data_through: string; code_sha: string };
   econ: EconProvenance | null; // the econ case joined (D13 provenance); null = no econ in this screen
   econ_priced: boolean;        // the record run is priced at all
@@ -219,6 +223,7 @@ interface MapState {
   notCoveredShown: string[];    // map: classes of locations WITHOUT a BOX forecast drawn grey (empty = hidden, the default)
   tierFilter: Tier[];           // map: forecast tiers shown
   proxFilter: ProxGroup[];      // map: PDP-proximity outcome groups (empty = all)
+  flowFilter: FlowFilter;       // map: flow-unit screen — all / hide flagged / only flagged
   mapRanges: MapRange[];        // map screen: ranges on BOX EUR/ft, lateral, Steven's econ (map/screen.ts)
   production: BoxProfile | null;
   productionLoading: boolean;
@@ -291,6 +296,7 @@ interface MapState {
   toggleNotCovered: (cls: string) => void;
   toggleTier: (t: Tier) => void;
   toggleProx: (g: ProxGroup) => void;
+  setFlowFilter: (f: FlowFilter) => void;
   addMapRange: (m: RangeMetric) => void;
   updateMapRange: (i: number, patch: Partial<MapRange>) => void;
   removeMapRange: (i: number) => void;
@@ -361,6 +367,7 @@ export const useMapStore = create<MapState>((set, get) => ({
   notCoveredShown: [],
   tierFilter: ["validated", "provisional"],
   proxFilter: [],
+  flowFilter: "all",
   mapRanges: [],
   production: null,
   productionLoading: false,
@@ -482,6 +489,7 @@ export const useMapStore = create<MapState>((set, get) => ({
     set((s) => ({ tierFilter: s.tierFilter.includes(t) ? s.tierFilter.filter((x) => x !== t) : [...s.tierFilter, t] })),
   toggleProx: (g) =>
     set((s) => ({ proxFilter: s.proxFilter.includes(g) ? s.proxFilter.filter((x) => x !== g) : [...s.proxFilter, g] })),
+  setFlowFilter: (f) => set({ flowFilter: f }),
   addMapRange: (m) => set((s) => ({ mapRanges: [...s.mapRanges, { metric: m, lo: null, hi: null }] })),
   updateMapRange: (i, patch) => set((s) => ({ mapRanges: s.mapRanges.map((r, k) => (k === i ? { ...r, ...patch } : r)) })),
   removeMapRange: (i) => set((s) => ({ mapRanges: s.mapRanges.filter((_, k) => k !== i) })),

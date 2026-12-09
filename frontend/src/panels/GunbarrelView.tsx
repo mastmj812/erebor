@@ -219,6 +219,7 @@ export function GunbarrelView({ width, height }: { width?: number; height?: numb
   const notCoveredShown = useMapStore((s) => s.notCoveredShown);
   const tierFilter = useMapStore((s) => s.tierFilter);
   const proxFilter = useMapStore((s) => s.proxFilter);
+  const flowFilter = useMapStore((s) => s.flowFilter);
   const mapRanges = useMapStore((s) => s.mapRanges);
   const formationFilter = useMapStore((s) => s.formationFilter);
   const eurStream = useMapStore((s) => s.eurStream);
@@ -269,7 +270,7 @@ export function GunbarrelView({ width, height }: { width?: number; height?: numb
   // (map/screen.ts, read off the selection's values for the stick) and the not-covered classes.
   const selById = new Map(sel.sticks.map((s) => [s.stick_id, s]));
   const formInc = new Set(formationFilter);
-  const screen = { tiers: tierFilter, prox: proxFilter, ranges: mapRanges };
+  const screen = { tiers: tierFilter, prox: proxFilter, ranges: mapRanges, flow: flowFilter };
   const visible = (w: GunbarrelWell) => {
     if (formInc.size && !formInc.has(w.formation_blueox ?? "(unmapped)")) return false;
     if (w.category === "PDP") return showPdp;

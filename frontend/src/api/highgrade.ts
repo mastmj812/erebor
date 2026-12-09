@@ -83,6 +83,8 @@ export interface HighgradeFilters {
   formation_blueox?: string[];
   // PDP-proximity outcome groups (backend box_locations.PROX_GROUPS)
   prox?: ProxGroup[];
+  // flow-unit screen: "hide" drops flagged locations, "only" keeps only them (omit = all)
+  flow?: "hide" | "only";
   // whitelisted column -> [min, max] in stored units, either side null = unbounded
   ranges?: Record<string, [number | null, number | null]>;
 }

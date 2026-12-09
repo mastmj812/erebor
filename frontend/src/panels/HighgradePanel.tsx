@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, deckLabel } from "../api/boxMap";
+import { FLOW_FILTER_LABELS, FLOW_HINT, MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, deckLabel, type FlowFilter } from "../api/boxMap";
 import {
   HG_METRICS,
   PROX_GROUP_LABELS,
@@ -84,6 +84,7 @@ export function HighgradePanel() {
   const [benches, setBenches] = useState<string[]>([]);
   const [ranges, setRanges] = useState<RangeMap>({});
   const [prox, setProx] = useState<ProxGroup[]>([]);
+  const [flow, setFlow] = useState<FlowFilter>("all");
   const [metric, setMetric] = useState<HighgradeMetric>("oil_eur_per_kft");
   const [agg, setAgg] = useState<HighgradeAgg>("sum");
   const [busy, setBusy] = useState(false);
@@ -149,6 +150,7 @@ export function HighgradePanel() {
       const filters: HighgradeFilters = {};
       if (benches.length) filters.formation_blueox = benches;
       if (prox.length) filters.prox = prox;
+      if (flow !== "all") filters.flow = flow;
       const rangeEntries = Object.entries(ranges)
         .filter(([col, [lo, hi]]) => (lo != null || hi != null) && (priced || !col.startsWith("econ_")));
       if (rangeEntries.length) filters.ranges = Object.fromEntries(rangeEntries);
@@ -256,6 +258,15 @@ export function HighgradePanel() {
             labelOf={(v) => PROX_SHORT[v as ProxGroup] ?? v}
           />
 
+          <div style={{ marginTop: 8 }} title={FLOW_HINT}>
+            <div className="count" style={{ margin: "0 0 3px" }}>Flow-unit screen</div>
+            <div className="seg">
+              {(["all", "hide", "only"] as FlowFilter[]).map((f) => (
+                <button key={f} className={flow === f ? "active" : ""} onClick={() => setFlow(f)}>{FLOW_FILTER_LABELS[f]}</button>
+              ))}
+            </div>
+          </div>
+
           <h3 style={{ marginTop: 10 }}>Ranges</h3>
           <div className="count" style={{ margin: "0 0 4px" }}>{KEEP_HINT}</div>
           {RANGE_FIELDS.filter((f) => !f.econ || priced).map(({ col, label, scale, econ, hint }) => (
@@ -301,6 +312,7 @@ function ResultSummary({ hg }: { hg: HighgradeResult }) {
       )}
       <CoverageSummary hg={hg} />
       <ProximitySummary pc={hg.proximity_counts} />
+      <FlowSummary fc={hg.flow_counts} />
       {hg.pads_missing_geom > 0 && (
         <div className="count" style={{ margin: "2px 0 0", color: "#92400e" }}>
           {hg.pads_missing_geom.toLocaleString()} matching pads have no polygon (not drawn)
@@ -517,6 +529,21 @@ function CoverageSummary({ hg }: { hg: HighgradeResult }) {
           {hg.pads_unvalued.toLocaleString()} pads have no {hg.econ ? "priced" : "BOX-forecast"} location — drawn grey.
         </div>
       )}
+    </div>
+  );
+}
+
+// Screen-wide flow-unit flag: how much of what is on screen the stored screen flags (still inventory, still valued).
+function FlowSummary({ fc }: { fc: HighgradeResult["flow_counts"] }) {
+  if (!fc || fc.flagged === 0) return null;
+  const pct = fc.oil_eur > 0 ? ` (${((100 * fc.flagged_oil_eur) / fc.oil_eur).toFixed(1)} %)` : "";
+  return (
+    <div style={{ margin: "6px 0 0" }} title={FLOW_HINT}>
+      <div className="count" style={{ margin: 0 }}>
+        Flow-unit screen: {fc.flagged.toLocaleString()} flagged locations in {fc.pads.toLocaleString()} DSUs, carrying{" "}
+        {(fc.flagged_oil_eur / 1e6).toFixed(0)} of {(fc.oil_eur / 1e6).toFixed(0)} MMbbl BOX oil EUR{pct}. They are in every value above
+        unless hidden.
+      </div>
     </div>
   );
 }

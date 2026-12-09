@@ -73,6 +73,7 @@ STICK_KEYS: tuple[str, ...] = (
     "coverage", "water_tier",
     *(f"{s}_eur" for s in EUR_STREAMS), *(f"{s}_eur_per_kft" for s in EUR_STREAMS),
     "lat_basis_kft", "prox_outcome", "prox_factor",
+    "flow", "flow_over", "flow_alt", "flow_reason",
 )
 ECON_KEYS: tuple[str, ...] = (*(f"econ_{k}" for k in ECON_METRICS), "econ_unpriced_reason")
 

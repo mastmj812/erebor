@@ -7,6 +7,8 @@ import type {
 
 import {
   COVERAGE_COLORS,
+  FLOW_CLEAR_COLOR,
+  FLOW_COLORS,
   FORECAST_COVERAGE,
   NOT_COVERED_COLOR,
   PDP_COLOR,
@@ -29,7 +31,8 @@ export const LINES_SRC_LAYER = "intel_lines";
 
 // Map color modes (overhaul step 3, BOX-first): Blue Ox bench, BOX coverage / tier,
 // BOX EUR per foot (one stream), or Steven's econ (one metric, one deck; display-only).
-export type ColorMode = "bench" | "coverage" | "eur" | "econ";
+// "flow" = the flow-unit screen: flagged locations by how firm the row choice is, the rest muted.
+export type ColorMode = "bench" | "coverage" | "eur" | "econ" | "flow";
 
 // Selected sticks (feature-state, keyed by stick_id via the source promoteId)
 // paint yellow; everything else takes the active color mode.
@@ -75,6 +78,14 @@ export function colorExpr(mode: ColorMode, opts: ColorOpts): ExpressionSpecifica
   } else if (mode === "coverage") {
     const pairs = Object.entries(COVERAGE_COLORS).flat();
     base = ["case", IS_PDP, PDP_COLOR, ["match", ["coalesce", ["get", "coverage"], ""], ...pairs, NOT_COVERED_COLOR]];
+  } else if (mode === "flow") {
+    base = [
+      "case",
+      IS_PDP, PDP_COLOR,
+      ["has", "flow"], ["match", ["get", "flow"], ...Object.entries(FLOW_COLORS).flat(), FLOW_COLORS.row],
+      IS_FORECAST, FLOW_CLEAR_COLOR,
+      NOT_COVERED_COLOR,
+    ];
   } else {
     const prop = valueProp(mode, opts.stream, opts.econ)!;
     base = [

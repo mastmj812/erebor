@@ -422,3 +422,47 @@ def dsu_polygons_sql() -> str:
         "JOIN box.location_set t ON t.is_record AND t.basin = :basin AND t.dsu_vintage = q.report_version "
         "WHERE q.basin = :basin"
     )
+
+
+# --- operator evidence of a DSU (Runway tab, app/runway.py) ----------------------------------
+def dsu_tags_sql() -> str:
+    """Every DSU of the basin's record BOX stick set with its Novi operator tag, the fallback
+    where a DSU has no well (binds :basin; polygon vintage = the set's own)."""
+    return (
+        "SELECT d.pad_id, q.operator AS tag "
+        "FROM box.location_set_dsu d "
+        "JOIN box.location_set t ON t.set_id = d.set_id AND t.is_record AND t.basin = :basin "
+        "LEFT JOIN raw_novi_intel.pads q ON q.pad_id = d.pad_id AND q.basin = t.basin AND q.report_version = t.dsu_vintage"
+    )
+
+
+def dsu_member_wells_sql() -> str:
+    """The horizontals that belong to each DSU, as the BOX stick generator read them
+    (box.location_set_dsu.well_api10 / well_member, parallel arrays), each with its CURRENT
+    operator (binds :basin, :not_evidence = well statuses that prove nothing)."""
+    return (
+        "SELECT d.pad_id, w.current_operator AS operator, "
+        "COALESCE(w.first_production_date, w.first_completion_date, w.spud_date) AS date, "
+        "w.lateral_length_ft::float8 AS lateral_ft "
+        "FROM box.location_set_dsu d "
+        "JOIN box.location_set t ON t.set_id = d.set_id AND t.is_record AND t.basin = :basin "
+        "CROSS JOIN LATERAL unnest(d.well_api10, d.well_member) u(api10, mem) "
+        "JOIN curated.wells_enriched w ON w.api10 = u.api10::text "
+        "WHERE u.mem AND w.is_horizontal AND w.well_status <> ALL(:not_evidence)"
+    )
+
+
+def dsu_overlap_wells_sql() -> str:
+    """Evidence for the few DSUs with neither a member well nor a tag: any horizontal, permits
+    included, with at least 30 % of its lateral inside the polygon (binds :basin, :pads,
+    :not_evidence). Run it on those pads only, never on the whole basin."""
+    return (
+        "SELECT q.pad_id, w.current_operator AS operator, "
+        "COALESCE(w.first_production_date, w.first_completion_date, w.spud_date) AS date, "
+        "w.lateral_length_ft::float8 AS lateral_ft "
+        "FROM raw_novi_intel.pads q "
+        "JOIN box.location_set t ON t.is_record AND t.basin = :basin AND t.dsu_vintage = q.report_version "
+        "JOIN curated.wells_enriched w ON w.wellstick_geom && q.geom "
+        "WHERE q.basin = :basin AND q.pad_id = ANY(:pads) AND w.is_horizontal AND w.well_status <> ALL(:not_evidence) "
+        "AND ST_Length(ST_Intersection(w.wellstick_geom, q.geom)) >= 0.30 * NULLIF(ST_Length(w.wellstick_geom), 0)"
+    )

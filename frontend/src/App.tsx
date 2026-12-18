@@ -11,6 +11,7 @@ import { HighgradePanel } from "./panels/HighgradePanel";
 import { Legend } from "./panels/Legend";
 import { RunwayGunbarrelWindow } from "./panels/RunwayGunbarrelWindow";
 import { RunwayLegend, RunwayPanel } from "./panels/RunwayPanel";
+import { RunwaySkylineWindow } from "./panels/RunwaySkylineWindow";
 import { RunwaySummary } from "./panels/RunwaySummary";
 import { ResultsPanel } from "./panels/ResultsPanel";
 import { TabSwitcher } from "./panels/TabSwitcher";
@@ -49,6 +50,7 @@ export function App() {
           <RunwayLegend />
           <RunwaySummary />
           <RunwayGunbarrelWindow />
+          <RunwaySkylineWindow />
         </>
       )}
       {appMode === "accuracy" && (

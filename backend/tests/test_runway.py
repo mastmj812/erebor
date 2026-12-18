@@ -166,3 +166,31 @@ def test_operator_evidence_adds_up_to_the_inventory():
     for r in rows.values():
         assert sum(v["n"] for v in r["by_source"].values()) == r["locations"]
     assert snap.pace_of("A") == rows["A"]["pace_ft"] == 20_000
+
+
+def test_skyline_orders_best_first_and_keeps_every_foot():
+    # WCA_1 at $500 / ft, BS1_S at $300, WCB_1 at $100, AVA_1 that does not clear, one bench in no group
+    sticks = [stick(1, bench="BS1_S", pv=(1.0, 1.0, 3.0)), stick(2, bench="WCA_1", pv=(1.0, 1.0, 5.0)),
+              stick(3, bench="WCB_1", pv=(1.0, 1.0, 1.0)), stick(4, bench="AVA_1", pv=(-1.0, -1.0, -1.0)),
+              stick(5, bench="ZZZ", pv=(1.0, 1.0, 0.5)), stick(6, bench="WCA_2", pv=(1.0, 1.0, 5.0))]
+    b = rw.skyline(sticks, "delaware", 0, slices=5)
+    assert [(x["slice"], x["zone"], x["n"]) for x in b] == [
+        (0, "Wolfcamp XY / A", 1), (1, "Wolfcamp XY / A", 1), (2, "1st Bone Spring", 1), (3, "Wolfcamp B", 1), (4, "Other benches", 1)]
+    assert [x["pv_ft"] for x in b] == [500.0, 500.0, 300.0, 100.0, 50.0]
+    assert [x["x0_ft"] for x in b] == [0.0, 10_000.0, 20_000.0, 30_000.0, 40_000.0]
+    assert sum(x["ft"] for x in b) == 50_000 and sum(x["n"] for x in b) == 5      # the stick that fails is not in it
+    assert rw.skyline(sticks[::-1], "delaware", 0, slices=5) == b                  # never row order
+    assert rw.skyline([], "delaware", 0) == [] and rw.skyline(sticks, "delaware", 0, slices=1)[0]["slice"] == 0
+
+
+def test_skyline_blocks_are_footage_weighted_and_stratigraphic_inside_a_slice():
+    sticks = [stick(1, bench="WCB_1", ft=10_000.0, pv=(1.0, 1.0, 4.0)), stick(2, bench="WCB_2", ft=5_000.0, pv=(1.0, 1.0, 0.5)),
+              stick(3, bench="AVA_0", ft=5_000.0, pv=(1.0, 1.0, 1.0))]
+    b = rw.skyline(sticks, "delaware", 0, slices=1)
+    assert [(x["zone"], x["slot"], x["ft"], x["n"]) for x in b] == [("Avalon", 0, 5_000.0, 1), ("Wolfcamp B", 5, 15_000.0, 2)]
+    assert b[1]["pv_ft"] == pytest.approx(4.5e6 / 15_000)                          # sum PV over sum ft, not a mean of ratios
+    slots = [slot for g in rw.ZONE_GROUPS.values() for _, slot, _ in g]
+    assert rw.OTHER_ZONE[1] not in slots
+    for g in rw.ZONE_GROUPS.values():
+        benches = [x for _, _, bs in g for x in bs]
+        assert len(benches) == len(set(benches))                                   # a bench is in one group

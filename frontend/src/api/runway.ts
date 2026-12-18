@@ -61,6 +61,15 @@ export interface RwOperatorRow extends RwTally {
   by_source: Record<RwSource, { n: number; ft: number }>; // every inventory stick, by its DSU's evidence
 }
 export interface RwBench extends RwTally { bench: string; covered: boolean }
+// One block of an operator's skyline: one zone group inside one slice of the ordered footage.
+export interface RwSkyBlock {
+  slice: number; zone: string; slot: number; // slot = the zone group's color, shallow to deep
+  x0_ft: number; ft: number; pv_ft: number;  // from the left, width, footage-weighted PV30 in $ per ft
+  n: number;
+}
+// Zone-group colors by slot, the report's; the last one is "Other benches".
+export const RW_ZONE_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647", "#a1a1aa"];
+
 export interface RwContext {
   basin: string;
   pace_years: number[];
@@ -74,6 +83,7 @@ export interface RwList extends RwContext { operators: RwOperatorRow[]; basin_to
 export interface RwDetail extends RwContext {
   summary: RwOperatorRow;
   benches: RwBench[];
+  skyline: Record<RwCutoff, RwSkyBlock[]>;
   dsus: GeoJSON.FeatureCollection;
   sticks: GeoJSON.FeatureCollection;
   producers: GeoJSON.FeatureCollection;

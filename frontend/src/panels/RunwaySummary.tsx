@@ -1,7 +1,62 @@
-import { RW_CLASSES, RW_CUTOFFS, RW_SOURCES, fmtMMft, fmtYears } from "../api/runway";
+import { RW_CLASSES, RW_CUTOFFS, RW_SOURCES, fmtMMft, fmtYears, type RwCut, type RwCutoff, type RwList, type RwTally } from "../api/runway";
 import { useMapStore } from "../store";
 
 const kft = (ft: number) => (ft > 0 ? Math.round(ft / 1000).toLocaleString() : "—");
+
+const NAME: Record<string, string> = { delaware: "Delaware", midland: "Midland" };
+
+// One operator in both basins and together: what clears, its pace, years and the year it runs out.
+// Together = footage over pace of the two basins summed. "—" = nothing there, or no pace to divide by.
+function BothBasins({ operator, cut, here, other }: { operator: string; cut: RwCutoff; here: RwList; other: RwList | null }) {
+  const setBasin = useMapStore((s) => s.setBasin);
+  const lists = [here, other].filter((l): l is RwList => l != null).sort((a, b) => a.basin.localeCompare(b.basin));
+  const rows = lists.map((l) => ({ l, r: l.operators.find((o) => o.operator === operator) as RwTally | undefined }));
+  const held = rows.filter((x) => x.r);
+  if (!other) return <div className="count">Loading the other basin…</div>;
+  const span = (ft: number, pace: number) => (pace > 0 ? ft / pace : null);
+  const cutOf = (r: RwTally | undefined): RwCut | null => r?.cutoffs[cut] ?? null;
+  const sum = (f: (r: RwTally) => number) => held.reduce((a, x) => a + f(x.r as RwTally), 0);
+  const both: { c: RwCut; pace: number } = {
+    pace: sum((r) => r.pace_ft),
+    c: {
+      n: { pos: sum((r) => r.cutoffs[cut].n.pos) } as RwCut["n"],
+      ft: { pos: sum((r) => r.cutoffs[cut].ft.pos) } as RwCut["ft"],
+      years_low: span(sum((r) => r.cutoffs[cut].ft.pos), sum((r) => r.pace_ft)),
+      years_high: span(sum((r) => r.cutoffs[cut].ft.pos + r.cutoffs[cut].ft.unpriced), sum((r) => r.pace_ft)),
+    },
+  };
+  const cols: { key: string; c: RwCut | null; pace: number }[] = [
+    ...rows.map((x) => ({ key: x.l.basin, c: cutOf(x.r), pace: x.r?.pace_ft ?? 0 })),
+    { key: "both", c: held.length ? both.c : null, pace: both.pace },
+  ];
+  const out = (c: RwCut | null) => (c?.years_low == null ? "—" : String(here.drill_start + Math.floor(c.years_low)));
+  const line = (label: string, f: (x: (typeof cols)[number]) => string, title?: string) => (
+    <tr title={title}><td>{label}</td>{cols.map((x) => <td key={x.key} className="num">{f(x)}</td>)}</tr>
+  );
+  return (
+    <table className="val-table bench-table">
+      <thead>
+        <tr>
+          <th>Both basins</th>
+          {rows.map((x) => (
+            <th key={x.l.basin} className="num">
+              {x.l.basin === here.basin ? NAME[x.l.basin]
+                : <button className="link" title="Switch the tab to this basin" onClick={() => setBasin(x.l.basin as "delaware" | "midland")}>{NAME[x.l.basin]}</button>}
+            </th>
+          ))}
+          <th className="num">Together</th>
+        </tr>
+      </thead>
+      <tbody>
+        {line("Locations that clear", (x) => (x.c ? x.c.n.pos.toLocaleString() : "—"))}
+        {line("Their footage, MMft", (x) => (x.c ? fmtMMft(x.c.ft.pos) : "—"))}
+        {line("Pace, MMft / yr", (x) => (x.pace > 0 ? fmtMMft(x.pace) : "—"))}
+        {line("Years", (x) => (x.c ? fmtYears(x.c) : "—"))}
+        {line("Runs out in", (x) => out(x.c), `Drilling from ${here.drill_start} at the flat pace, on the low end of the range`)}
+      </tbody>
+    </table>
+  );
+}
 
 // Right panel: the chosen operator's inventory by class, pace, years as a range beside the
 // basin's, the bench split, and the DSUs picked for gunbarrels.
@@ -10,6 +65,7 @@ export function RunwaySummary() {
   const detail = useMapStore((s) => s.runwayDetail);
   const loading = useMapStore((s) => s.runwayLoading);
   const list = useMapStore((s) => s.runwayList);
+  const otherList = useMapStore((s) => s.runwayOtherList);
   const cut = useMapStore((s) => s.runwayCutoff);
   const dsus = useMapStore((s) => s.runwayDsus);
   const toggleDsu = useMapStore((s) => s.toggleRunwayDsu);
@@ -36,6 +92,10 @@ export function RunwaySummary() {
         <div className="cat-pill"><span className="cat-name">{detail.basin === "midland" ? "Midland" : "Delaware"} total</span>
           <span className="cat-n">{basinCut ? fmtYears(basinCut) : "—"}</span></div>
       </div>
+      <div className="row" style={{ margin: "0 0 6px" }}>
+        <button className="rw-go" onClick={() => useMapStore.getState().setRunwaySkyOpen(true)}
+          title="This operator's sticks that clear the cutoff, best PV30 per foot first, as in the report">Skyline</button>
+      </div>
       <div className="count">
         {c.years_low == null
           ? `No well on production in ${years.join("–")} in a bench BOX covers here, so there is no pace to divide by.`
@@ -43,6 +103,8 @@ export function RunwaySummary() {
             ? "Low end = priced sticks that clear the cutoff. High end adds the unpriced ones, whose value is unknown."
             : "No unpriced sticks, so the range is one number."}
       </div>
+
+      {list && <BothBasins operator={operator} cut={cut} here={list} other={otherList} />}
 
       <table className="val-table bench-table">
         <thead><tr><th>Inventory ({s.dsus.toLocaleString()} DSUs)</th><th className="num">Loc</th><th className="num">MMft</th></tr></thead>

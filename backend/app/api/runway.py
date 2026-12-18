@@ -191,6 +191,8 @@ def operator(basin: str = _BASIN, operator: str = Query(..., min_length=1, max_l
         **ctx,
         "summary": next(r for r in rows if r["operator"] == operator),
         "benches": rw.by_bench(snap, operator),
+        # the operator's skyline at each cutoff (PV30 per ft, best first), and the pace its years axis uses
+        "skyline": {c: rw.skyline(mine, basin, i) for i, c in enumerate(rw.CUTOFFS)},
         "dsus": _fc(dsus), "sticks": _fc(sticks), "producers": _fc(producers),
         # inventory the map cannot draw, so a short map is never silent
         "undrawn": {"sticks": len(mine) - len(sticks), "dsus": len(per_pad) - len(dsus)},

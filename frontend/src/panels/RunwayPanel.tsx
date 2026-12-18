@@ -61,6 +61,10 @@ export function RunwayPanel() {
     fetchRunwayOperators(basin)
       .then((l) => { if (live) useMapStore.getState().setRunwayList(l); })
       .catch((e) => { if (live) setError(String(e)); });
+    // the other basin too, for the both-basins table; it is not needed to use the tab
+    fetchRunwayOperators(basin === "midland" ? "delaware" : "midland")
+      .then((l) => { if (live) useMapStore.getState().setRunwayOtherList(l); })
+      .catch((e) => console.warn("runway: the other basin did not load", e));
     return () => { live = false; };
   }, [basin]);
 

@@ -166,13 +166,58 @@ def drill_years(sticks: Iterable[Stick], pace_ft: float, cutoff: int) -> dict[in
     year for any stick: nobody drills them in the model."""
     if not pace_ft > 0:
         return {}
-    clear = [(pv30_per_ft(s), s) for s in sticks if classify(s, cutoff) == "pos" and s.ft > 0]
-    clear.sort(key=lambda x: (-x[0], x[1].stick_id))
     out: dict[int, int] = {}
     before = 0.0
-    for _, s in clear:
+    for s in drill_order(sticks, cutoff):
         out[s.stick_id] = START_YEAR + int(before / pace_ft + 1e-9)
         before += s.ft
+    return out
+
+
+def drill_order(sticks: Iterable[Stick], cutoff: int) -> list[Stick]:
+    """The sticks that clear CUTOFFS[cutoff], best PV30 per foot first (ties by stick_id)."""
+    clear = [(pv30_per_ft(s), s) for s in sticks if classify(s, cutoff) == "pos" and s.ft > 0]
+    clear.sort(key=lambda x: (-x[0], x[1].stick_id))
+    return [s for _, s in clear]
+
+
+# Skyline zone groups, shallow to deep; the position is the color slot, so WCA / WCB / WCC wear the
+# same color in both basins. Same groups as the report (engineering_db box/runway/skyline.py).
+ZONE_GROUPS: dict[str, tuple[tuple[str, int, tuple[str, ...]], ...]] = {
+    "delaware": (("Avalon", 0, ("AVA_0", "AVA_1", "AVA_2")), ("1st Bone Spring", 1, ("BS1_S",)),
+                 ("2nd Bone Spring", 2, ("BS2_C", "BS2_S")), ("3rd Bone Spring", 3, ("BS3_C", "BS3_S")),
+                 ("Wolfcamp XY / A", 4, ("WCXY", "WCA_1", "WCA_2")), ("Wolfcamp B", 5, ("WCB_1", "WCB_2")),
+                 ("Wolfcamp C", 6, ("WCC",))),
+    "midland": (("Middle Spraberry", 0, ("MS",)), ("Jo Mill", 1, ("JM",)), ("Lower Spraberry", 2, ("LSSH",)),
+                ("Dean", 3, ("DEAN",)), ("Wolfcamp A", 4, ("WCA_1",)), ("Wolfcamp B", 5, ("WCB_1", "WCB_2")),
+                ("Wolfcamp C", 6, ("WCC",)), ("Wolfcamp D", 7, ("WCD",))),
+}
+OTHER_ZONE = ("Other benches", 8)  # a bench in no group is drawn under this name, never dropped
+SKYLINE_SLICES = 12  # of the ordered footage: more and the zone blocks thin to stripes
+
+
+def skyline(sticks: Iterable[Stick], basin: str, cutoff: int, slices: int = SKYLINE_SLICES) -> list[dict[str, Any]]:
+    """The skyline of ONE owner's sticks, left to right: the sticks that clear the cutoff in drilling
+    order, cut into `slices` equal slices of footage, each split by zone group. One block = one zone
+    group in one slice: x0_ft from the left, ft wide, pv_ft high (footage-weighted PV30 in $ per ft).
+    A stick goes to the slice its midpoint falls in, so slice widths differ by at most one lateral."""
+    zone = {b: (name, slot) for name, slot, benches in ZONE_GROUPS.get(basin, ()) for b in benches}
+    order = drill_order(sticks, cutoff)
+    total = sum(s.ft for s in order)
+    cells: dict[tuple[int, int, str], list[float]] = {}
+    before = 0.0
+    for s in order:
+        k = min(int((before + s.ft / 2) / total * slices), slices - 1)
+        name, slot = zone.get(s.bench, OTHER_ZONE)
+        c = cells.setdefault((k, slot, name), [0.0, 0.0, 0])
+        c[0] += s.ft
+        c[1] += s.pv[ORDER_BY] or 0.0
+        c[2] += 1
+        before += s.ft
+    out, x0 = [], 0.0
+    for (k, slot, name), (ft, pv, n) in sorted(cells.items()):
+        out.append({"slice": k, "zone": name, "slot": slot, "x0_ft": x0, "ft": ft, "pv_ft": pv * 1e6 / ft, "n": int(n)})
+        x0 += ft
     return out
 
 

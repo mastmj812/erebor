@@ -5,6 +5,7 @@ import {
   type RwCut, type RwCutoff, type RwTally,
 } from "../api/runway";
 import { useMapStore } from "../store";
+import { DealUpload } from "./DealUpload";
 
 type SortKey = "operator" | "n" | "ft" | "pace" | "years";
 const HEADS: { key: SortKey; label: string; title: string }[] = [
@@ -142,6 +143,8 @@ export function RunwayPanel() {
             {rows.length} of {list.operators.length} operators · Pace "—" = no well on production in those years in a
             covered bench, so no years · click a row to map it
           </div>
+          <h3 style={{ marginTop: 8 }}>Deal outline</h3>
+          <DealUpload note="Upload a deal GeoPackage (.gpkg) or zipped shapefile to see it over the operator's DSUs and sticks. Display only." />
         </>
       )}
     </div>

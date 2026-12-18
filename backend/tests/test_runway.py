@@ -134,3 +134,35 @@ def test_routes_are_mounted_get_only():
     paths = app.openapi()["paths"]
     for p in ("/api/runway/operators", "/api/runway/operator"):
         assert set(paths[p]) == {"get"}
+
+
+def test_drill_out_takes_the_best_pv30_per_foot_first_at_a_flat_pace():
+    # $/ft: 1 -> 300, 2 -> 500, 3 -> 100, 4 -> 500 (tie with 2: the lower id goes first)
+    sticks = [stick(1, pv=(1.0, 1.0, 3.0)), stick(2, pv=(1.0, 1.0, 5.0)), stick(3, pv=(1.0, 1.0, 1.0)), stick(4, pv=(1.0, 1.0, 5.0))]
+    assert [rw.pv30_per_ft(s) for s in sticks] == [300.0, 500.0, 100.0, 500.0]
+    assert rw.drill_years(sticks, 20_000.0, 0) == {2: 2027, 4: 2027, 1: 2028, 3: 2028}
+    assert rw.drill_years(sticks[::-1], 20_000.0, 0) == rw.drill_years(sticks, 20_000.0, 0)
+    # a stick belongs to the year its first foot falls in: 15,000 ft a year starts the second stick in year one
+    assert rw.drill_years(sticks, 15_000.0, 0) == {2: 2027, 4: 2027, 1: 2028, 3: 2029}
+
+
+def test_drill_out_only_drills_what_clears_and_needs_a_pace():
+    sticks = [stick(1), stick(2, pv=(1.0, -1.0, -1.0)), stick(3, pv=(None,) * 3), stick(4, flagged=True),
+              stick(5, forecast=False, pv=(None,) * 3)]
+    assert set(rw.drill_years(sticks, 10_000.0, 0)) == {1, 2}      # PV10: the stick that fails PV20 still clears
+    assert set(rw.drill_years(sticks, 10_000.0, 1)) == {1}
+    assert rw.drill_years(sticks, 10_000.0, 0)[2] == 2028          # ordered by PV30 per ft at every cutoff
+    assert rw.drill_years(sticks, 0.0, 0) == {}                    # no pace: nobody drills it, never year one
+    assert rw.pv30_per_ft(stick(1, pv=(None,) * 3)) is None
+
+
+def test_operator_evidence_adds_up_to_the_inventory():
+    snap = snapshot()
+    rows = {r["operator"]: r for r in rw.by_operator(snap)[0]}
+    a = rows["A"]["by_source"]
+    assert set(a) == set(rw.SOURCE_ORDER)
+    assert (a["tag"]["n"], a["wells"]["n"], a["overlap"]["n"], a["none"]["n"]) == (5, 1, 0, 0)
+    assert rows[rw.UNASSIGNED]["by_source"]["none"]["n"] == 1
+    for r in rows.values():
+        assert sum(v["n"] for v in r["by_source"].values()) == r["locations"]
+    assert snap.pace_of("A") == rows["A"]["pace_ft"] == 20_000

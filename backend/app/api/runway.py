@@ -127,6 +127,7 @@ def _context(session: Session, basin: str) -> tuple[rw.Snapshot, dict[str, Any]]
     return snap, {
         "basin": basin,
         "pace_years": list(rw.PACE_YEARS),
+        "drill_start": rw.START_YEAR,
         "box_run": {k: run[k] for k in ("run_id", "report_version", "data_through", "code_sha")},
         "econ": econ_provenance(session, run["run_id"], case),  # None = the record run is not priced yet
         "price_note": PRICE_NOTE if case is not None else None,
@@ -159,6 +160,8 @@ def operator(basin: str = _BASIN, operator: str = Query(..., min_length=1, max_l
         raise HTTPException(404, f"no inventory and no pace for {operator!r} in {basin}")
     mine = [s for s in snap.sticks if snap.operator_of(s) == operator]
     cls = {s.stick_id: s for s in mine}
+    pace = snap.pace_of(operator)
+    drilled = [rw.drill_years(mine, pace, i) for i in range(len(rw.CUTOFFS))]
     per_pad: dict[int, rw.Tally] = {}
     for s in mine:
         if s.pad_id is not None:
@@ -167,10 +170,14 @@ def operator(basin: str = _BASIN, operator: str = Query(..., min_length=1, max_l
     sticks = [_feature(r.geo, {
         "stick_id": r.stick_id, "pad_key": str(s.pad_id), "bench": s.bench, "ll_ft": s.ft, "tvd": r.tvd, "status": r.recon_status,
         **{f"cls_{c}": rw.classify(s, i) for i, c in enumerate(rw.CUTOFFS)},
+        # Steven's PV30 in $ per lateral ft (display only); absent = unpriced
+        **({} if (v := rw.pv30_per_ft(s)) is None else {"pv30_ft": round(v)}),
+        # the drill-out year at each cutoff; absent = not drilled in the model
+        **{f"yr_{c}": drilled[i][s.stick_id] for i, c in enumerate(rw.CUTOFFS) if s.stick_id in drilled[i]},
     }, r.stick_id) for r in session.execute(text(STICK_GEOM_SQL), {"basin": basin, "ids": list(cls)}) for s in (cls[r.stick_id],)]
     dsus = [_feature(r.geo, {
         "pad_key": str(r.pad_id), "pad_name": r.pad_name, "acres": round(r.acres, 1), "locations": per_pad[r.pad_id].sticks,
-        "operator_source": rw.SOURCES[snap.dsu_operator[r.pad_id][1]],
+        "source": snap.dsu_operator[r.pad_id][1], "operator_source": rw.SOURCES[snap.dsu_operator[r.pad_id][1]],
         **{f"pos_{c}": per_pad[r.pad_id].n[c]["pos"] for c in rw.CUTOFFS},
     }, r.pad_id) for r in session.execute(text(dsu_geom_sql()), {"basin": basin, "pads": list(per_pad)})]
     raw = session.execute(text(OPERATOR_NAMES_SQL), {"basin": basin}).scalars().all()

@@ -19,6 +19,11 @@ Pace = completed lateral ft of horizontals by first-production year, credited to
 averaged over PACE_YEARS, only in benches that hold BOX inventory in that basin.
 Years = footage / pace: plain division, no drilling order and no price or cost change. The PV is
 Steven's and is used as a sign only.
+
+The map can also color sticks by a DRILL-OUT, the report's (box/runway/drill.py): each operator drills
+its own sticks that clear the cutoff, highest PV30 per lateral foot first, at its flat pace from
+START_YEAR, with nothing reallocated between operators. It is a modelled upper bound of high-grading,
+shown as such; it changes no count, footage or years.
 """
 
 from __future__ import annotations
@@ -35,6 +40,8 @@ NOT_EVIDENCE: tuple[str, ...] = ("Permit Cancelled", "Abandoned")
 PACE_YEARS: tuple[int, ...] = (2024, 2025)
 CUTOFFS: tuple[str, ...] = ("pv10", "pv20", "pv30")
 CLASSES: tuple[str, ...] = ("pos", "neg", "unpriced", "flow_flagged", "no_forecast")
+START_YEAR = 2027  # first year of the drill-out
+ORDER_BY = CUTOFFS.index("pv30")  # the drill-out orders by PV30 per foot at every cutoff
 
 # Spelling variants of ONE name. Key = upper-cased vendor string.
 SPELLING = {
@@ -58,6 +65,8 @@ MERGED = {
     "UPCURVE ENERGY": "Perun Energy",
     "RP OPERATING": "Riverbend Permian",
 }
+# How firm a DSU's operator is, firmest first. `none` = Unassigned.
+SOURCE_ORDER: tuple[str, ...] = ("wells", "tag", "overlap", "none")
 SOURCES = {
     "wells": "latest well in the DSU",
     "tag": "Novi tag (no well in the DSU)",
@@ -144,6 +153,29 @@ def classify(s: Stick, cutoff: int) -> str:
     return "pos" if pv > 0 else "neg"
 
 
+def pv30_per_ft(s: Stick) -> float | None:
+    """Steven's PV30 in $ per lateral foot (stored $MM over the stick's lateral); None = unpriced."""
+    pv = s.pv[ORDER_BY]
+    return pv * 1e6 / s.ft if pv is not None and s.ft > 0 else None
+
+
+def drill_years(sticks: Iterable[Stick], pace_ft: float, cutoff: int) -> dict[int, int]:
+    """stick_id -> the year ONE operator drills it, for its sticks that clear CUTOFFS[cutoff]. Best PV30
+    per foot first, ties by stick_id so the answer never depends on row order. A stick belongs to the
+    year its first foot falls in, so a year can run over the pace by part of one lateral. No pace = no
+    year for any stick: nobody drills them in the model."""
+    if not pace_ft > 0:
+        return {}
+    clear = [(pv30_per_ft(s), s) for s in sticks if classify(s, cutoff) == "pos" and s.ft > 0]
+    clear.sort(key=lambda x: (-x[0], x[1].stick_id))
+    out: dict[int, int] = {}
+    before = 0.0
+    for _, s in clear:
+        out[s.stick_id] = START_YEAR + int(before / pace_ft + 1e-9)
+        before += s.ft
+    return out
+
+
 def years(ft: float, pace: float) -> float | None:
     """None when there is no pace to divide by: not zero years, not endless ones."""
     return ft / pace if pace > 0 else None
@@ -203,6 +235,14 @@ class Snapshot:
     def operator_of(self, s: Stick) -> str:
         return self.dsu_operator.get(s.pad_id, (UNASSIGNED, "none"))[0] if s.pad_id is not None else UNASSIGNED
 
+    def source_of(self, s: Stick) -> str:
+        return self.dsu_operator.get(s.pad_id, (UNASSIGNED, "none"))[1] if s.pad_id is not None else "none"
+
+    def pace_of(self, operator: str) -> float:
+        """The operator's pace in covered benches, ft per year (the average of PACE_YEARS)."""
+        ft = sum(w.ft for w in self.completions if w.bench in self.covered and (normalize(w.operator) or UNASSIGNED) == operator)
+        return ft / len(PACE_YEARS)
+
     def names(self) -> set[str]:
         return {self.operator_of(s) for s in self.sticks} | {normalize(w.operator) or UNASSIGNED for w in self.completions}
 
@@ -234,7 +274,14 @@ def by_operator(snap: Snapshot) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     for w in snap.completions:
         ops[normalize(w.operator) or UNASSIGNED].add_completion(w, snap.covered)
         total.add_completion(w, snap.covered)
-    rows = [{"operator": op, "dsus": len(pads[op]), **t.out()} for op, t in ops.items()]
+    # how firm the operator call is: inventory sticks and footage by the DSU's evidence
+    src: dict[str, dict[str, list[float]]] = defaultdict(lambda: {k: [0, 0.0] for k in SOURCE_ORDER})
+    for s in snap.sticks:
+        cell = src[snap.operator_of(s)][snap.source_of(s)]
+        cell[0] += 1
+        cell[1] += s.ft
+    rows = [{"operator": op, "dsus": len(pads[op]), **t.out(),
+             "by_source": {k: {"n": int(v[0]), "ft": v[1]} for k, v in src[op].items()}} for op, t in ops.items()]
     rows.sort(key=lambda r: (-r["pace_ft"], -r["locations"], r["operator"]))
     return rows, {"dsus": sum(len(p) for p in pads.values()), **total.out()}
 

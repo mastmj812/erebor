@@ -1,4 +1,4 @@
-import { RW_CLASSES, RW_CUTOFFS, fmtMMft, fmtYears } from "../api/runway";
+import { RW_CLASSES, RW_CUTOFFS, RW_SOURCES, fmtMMft, fmtYears } from "../api/runway";
 import { useMapStore } from "../store";
 
 const kft = (ft: number) => (ft > 0 ? Math.round(ft / 1000).toLocaleString() : "—");
@@ -93,6 +93,23 @@ export function RunwaySummary() {
           })}
         </tbody>
       </table>
+      <table className="val-table bench-table">
+        <thead>
+          <tr><th title="What the operator of each DSU rests on. A well in the DSU is the firmest.">Operator from</th>
+            <th className="num">Loc</th><th className="num">MMft</th><th className="num">Share</th></tr>
+        </thead>
+        <tbody>
+          {RW_SOURCES.filter((k) => s.by_source[k.key].n > 0).map((k) => (
+            <tr key={k.key}>
+              <td>{k.label}</td>
+              <td className="num">{s.by_source[k.key].n.toLocaleString()}</td>
+              <td className="num">{fmtMMft(s.by_source[k.key].ft)}</td>
+              <td className="num">{total > 0 ? `${Math.round((100 * s.by_source[k.key].ft) / total)}%` : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
       <div className="count">A bench with inventory and no pace shows "—" years: the operator did not bring a well on there in {years.join("–")}.</div>
 
       {(detail.undrawn.sticks > 0 || detail.undrawn.dsus > 0) && (

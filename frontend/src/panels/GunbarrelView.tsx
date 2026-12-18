@@ -67,9 +67,10 @@ function Marker({ cat, cx, cy, color, muted, onClick, onHover, onLeave }: {
 // positioning keeps it out of the chart's scroll box, so a tooltip near the edge
 // can't expand win-body's scrollable area (which would flicker a scrollbar and
 // retrigger the ResizeObserver -> chart glitch). Flips near the viewport edges.
-function GbTooltip({ w, x, y, muted, interactive, metricLabel, formatMetric }: {
+function GbTooltip({ w, x, y, muted, interactive, metricLabel, formatMetric, statusOf }: {
   w: GunbarrelWell; x: number; y: number; muted: boolean; interactive: boolean;
   metricLabel?: string; formatMetric?: (v: number) => string;
+  statusOf?: (w: GunbarrelWell) => string | null;
 }) {
   const flipX = x > window.innerWidth - 220;
   const flipY = y > window.innerHeight - 150;
@@ -78,7 +79,7 @@ function GbTooltip({ w, x, y, muted, interactive, metricLabel, formatMetric }: {
     ...(flipX ? { right: window.innerWidth - x + PAD } : { left: x + PAD }),
     ...(flipY ? { bottom: window.innerHeight - y + PAD } : { top: y + PAD }),
   };
-  const status = interactive
+  const status = statusOf ? statusOf(w) : interactive
     ? (muted ? "culled" : null)
     : (muted ? "off current screen" : "matches screen");
   const metricCell = metricLabel
@@ -118,7 +119,7 @@ function GbTooltip({ w, x, y, muted, interactive, metricLabel, formatMetric }: {
 // Reusable single-pad cross-section. `isMuted` decides which wells render greyed;
 // `onToggle` (optional) makes markers clickable (Map-tab culling). `exForm` drops
 // formation-excluded wells entirely (Map-tab rollup); pass an empty set to keep all.
-export function PadChart({ pad, exForm, isMuted, onToggle, width, height, metricLabel, formatMetric, colorOf }: {
+export function PadChart({ pad, exForm, isMuted, onToggle, width, height, metricLabel, formatMetric, colorOf, statusOf }: {
   pad: GunbarrelPad; exForm: Set<string>;
   isMuted: (w: GunbarrelWell) => boolean;
   onToggle?: (id: number) => void; width: number; height: number;
@@ -126,6 +127,8 @@ export function PadChart({ pad, exForm, isMuted, onToggle, width, height, metric
   // Marker fill. Defaults to the legacy name-based palette (keeps the Highgrade
   // per-DSU modal unchanged); the main gun-barrel passes a Blue Ox / source fn.
   colorOf?: (w: GunbarrelWell) => string;
+  // Tooltip status line. Defaults to the cull / screen wording of the Map and Highgrade charts.
+  statusOf?: (w: GunbarrelWell) => string | null;
 }) {
   const colorFn = colorOf ?? ((w: GunbarrelWell) => colorForFormation(w.formation));
   const [hover, setHover] = useState<{ w: GunbarrelWell; x: number; y: number } | null>(null);
@@ -195,7 +198,7 @@ export function PadChart({ pad, exForm, isMuted, onToggle, width, height, metric
       {hover && (
         <GbTooltip w={hover.w} x={hover.x} y={hover.y}
           muted={isMuted(hover.w)} interactive={!!onToggle}
-          metricLabel={metricLabel} formatMetric={formatMetric} />
+          metricLabel={metricLabel} formatMetric={formatMetric} statusOf={statusOf} />
       )}
     </div>
   );

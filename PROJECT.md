@@ -6,6 +6,9 @@ Internal app to scout where BOX-forecast locations remain in each Permian bench.
   Filter by bench, tier and PDP proximity. Lasso an AOI to get a BOX rollup, a gunbarrel and a production
   profile.
 - **Highgrade tab.** Screen the remaining locations and aggregate a BOX metric per DSU.
+- **Runway tab.** Remaining BOX inventory life by operator: inventory locations that clear a PV cutoff (Steven's,
+  one deck, a sign test only), their lateral footage over the operator's 2024-25 pace, with the operator's DSUs,
+  producers and BOX sticks on the map and a gunbarrel per picked DSU. Rules: `backend/app/runway.py`.
 - **Novi accuracy tab.** Keep Novi's forecast-vs-actual record as a reference.
 
 The overhaul that turned erebor from the Novi Intelligence deal-valuation app into this is recorded step
@@ -93,6 +96,11 @@ npm run dev        # http://localhost:5180  (proxies /api -> :8077)
 - `/api/highgrade/facets?basin=&deck=`.
 - `POST /api/highgrade/pads`.
 - `POST /api/highgrade/gunbarrel`.
+
+**Runway**
+- `/api/runway/operators?basin=`.
+- `/api/runway/operator?basin=&operator=`.
+- The per-DSU gunbarrel is Highgrade's.
 
 **Novi accuracy (reference; `curated.intel_forecast_accuracy`, engineering_db sql/38)**
 - `/api/accuracy/{vintages,wells,summary,grid,well}`.

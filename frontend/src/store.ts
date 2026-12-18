@@ -12,6 +12,7 @@ import type {
 } from "./api/accuracy";
 import type { BoxLegend, EconMetric, EurStream, FlowFilter, Tier } from "./api/boxMap";
 import type { BoxMeta, HighgradeFilters, ProxGroup } from "./api/highgrade";
+import type { RwCutoff, RwDetail, RwList } from "./api/runway";
 import type { LocationWorkup } from "./api/workup";
 import type { MapRange, RangeMetric } from "./map/screen";
 import type { ColorMode } from "./map/sticksLayers";
@@ -22,7 +23,7 @@ export interface BasinMeta {
   bbox: [number, number, number, number];
 }
 
-export type AppMode = "map" | "highgrade" | "accuracy";
+export type AppMode = "map" | "highgrade" | "runway" | "accuracy";
 export type OverlayKey = "pads" | "grid" | "outline" | "blocks" | "sections";
 export type DrawMode = "off" | "lasso" | "box";
 export type SelectionRule = "intersects" | "midpoint";
@@ -246,6 +247,21 @@ interface MapState {
   workupLoading: boolean;
   workupOnMap: boolean;
   workupZoom: { n: number } | null;
+  // Runway tab: remaining BOX inventory life by operator (api/runway.ts).
+  runwayCutoff: RwCutoff;
+  runwayList: RwList | null;        // every operator of the basin
+  runwayOperator: string | null;    // the chosen operator (kept across a basin switch)
+  runwayDetail: RwDetail | null;    // its DSUs, sticks, producers and bench split
+  runwayLoading: boolean;
+  runwayDsus: string[];             // DSUs picked on the map (pad_key), in click order
+  runwayGbOpen: boolean;            // the gunbarrel window
+  setRunwayCutoff: (c: RwCutoff) => void;
+  setRunwayList: (l: RwList | null) => void;
+  setRunwayOperator: (o: string | null) => void;
+  setRunwayDetail: (d: RwDetail | null) => void;
+  toggleRunwayDsu: (padKey: string) => void;
+  clearRunwayDsus: () => void;
+  setRunwayGbOpen: (b: boolean) => void;
   setAppMode: (m: AppMode) => void;
   setHighgrade: (h: HighgradeResult | null) => void;
   setHighgradeFilters: (f: HighgradeFilters | null) => void;
@@ -387,7 +403,27 @@ export const useMapStore = create<MapState>((set, get) => ({
   workupLoading: false,
   workupOnMap: true,
   workupZoom: null,
-  setAppMode: (m) => set({ appMode: m, hgGunbarrelPad: null, hgGunbarrel: null, hgGunbarrelLoading: false, accWellApi10: null, accWell: null, accWellLoading: false }),
+  runwayCutoff: "pv10",
+  runwayList: null,
+  runwayOperator: null,
+  runwayDetail: null,
+  runwayLoading: false,
+  runwayDsus: [],
+  runwayGbOpen: false,
+  setRunwayCutoff: (c) => set({ runwayCutoff: c }),
+  setRunwayList: (l) => set({ runwayList: l }),
+  setRunwayOperator: (o) => set((s) => (o === s.runwayOperator ? {} : {
+    runwayOperator: o, runwayDetail: null, runwayLoading: o != null, runwayDsus: [], runwayGbOpen: false,
+  })),
+  setRunwayDetail: (d) => set({ runwayDetail: d, runwayLoading: false }),
+  toggleRunwayDsu: (k) =>
+    set((s) => {
+      const next = s.runwayDsus.includes(k) ? s.runwayDsus.filter((x) => x !== k) : [...s.runwayDsus, k];
+      return { runwayDsus: next, runwayGbOpen: next.length ? s.runwayGbOpen : false };
+    }),
+  clearRunwayDsus: () => set({ runwayDsus: [], runwayGbOpen: false }),
+  setRunwayGbOpen: (b) => set({ runwayGbOpen: b }),
+  setAppMode: (m) => set({ appMode: m, runwayGbOpen: false, hgGunbarrelPad: null, hgGunbarrel: null, hgGunbarrelLoading: false, accWellApi10: null, accWell: null, accWellLoading: false }),
   setHighgrade: (h) => set({ highgrade: h }),
   setHighgradeFilters: (f) => set({ highgradeFilters: f }),
   setBoxMeta: (m) => set({ boxMeta: m }),
@@ -438,7 +474,7 @@ export const useMapStore = create<MapState>((set, get) => ({
     }),
   setAccVintages: (v) => set({ accVintages: v }),
   setBasin: (b) =>
-    set({ basin: b, highgrade: null, highgradeFilters: null, boxMeta: null, hgGunbarrelPad: null, hgGunbarrel: null, hgGunbarrelLoading: false, accWells: null, accSummary: null, accSummaryLoading: false, accTier: "all", accBench: [], accOperator: [], accWellApi10: null, accWell: null, accWellLoading: false, accSelection: null, accSelectionLoading: false, accMapView: "wells", accGrid: null, selection: null, aoi: null, deals: null, dealZoom: null, excludedFormations: [], formationFilter: [], excludedSticks: [], unitFilter: [], mapLegend: null, production: null, productionStale: false, wellOverlay: null, gunbarrel: null, workupStickId: null, workupPrevId: null, workup: null, workupCache: {}, workupLoading: false }),
+    set((s) => ({ basin: b, runwayList: null, runwayDetail: null, runwayLoading: s.runwayOperator != null, runwayDsus: [], runwayGbOpen: false, highgrade: null, highgradeFilters: null, boxMeta: null, hgGunbarrelPad: null, hgGunbarrel: null, hgGunbarrelLoading: false, accWells: null, accSummary: null, accSummaryLoading: false, accTier: "all", accBench: [], accOperator: [], accWellApi10: null, accWell: null, accWellLoading: false, accSelection: null, accSelectionLoading: false, accMapView: "wells", accGrid: null, selection: null, aoi: null, deals: null, dealZoom: null, excludedFormations: [], formationFilter: [], excludedSticks: [], unitFilter: [], mapLegend: null, production: null, productionStale: false, wellOverlay: null, gunbarrel: null, workupStickId: null, workupPrevId: null, workup: null, workupCache: {}, workupLoading: false })),
   toggleOverlay: (k) =>
     set((s) => ({ overlays: { ...s.overlays, [k]: !s.overlays[k] } })),
   loadBasins: async () => {

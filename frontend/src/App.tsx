@@ -9,6 +9,9 @@ import { HighgradeGunbarrelModal } from "./panels/HighgradeGunbarrelModal";
 import { HighgradeLegend } from "./panels/HighgradeLegend";
 import { HighgradePanel } from "./panels/HighgradePanel";
 import { Legend } from "./panels/Legend";
+import { RunwayGunbarrelWindow } from "./panels/RunwayGunbarrelWindow";
+import { RunwayLegend, RunwayPanel } from "./panels/RunwayPanel";
+import { RunwaySummary } from "./panels/RunwaySummary";
 import { ResultsPanel } from "./panels/ResultsPanel";
 import { TabSwitcher } from "./panels/TabSwitcher";
 import { useMapStore } from "./store";
@@ -36,6 +39,16 @@ export function App() {
             <HighgradeLegend />
           </div>
           <HighgradeGunbarrelModal />
+        </>
+      )}
+      {appMode === "runway" && (
+        <>
+          <div className="left-col">
+            <RunwayPanel />
+            <RunwayLegend />
+          </div>
+          <RunwaySummary />
+          <RunwayGunbarrelWindow />
         </>
       )}
       {appMode === "accuracy" && (

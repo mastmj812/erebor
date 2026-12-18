@@ -36,6 +36,7 @@ import { DrawingController, bboxToPolygon, type GeoJsonPolygon } from "./map/dra
 import { choroplethFillColor, padScale } from "./map/highgradeColors";
 import { accuracyGridFill, accuracyLineColor } from "./map/accuracyColors";
 import { accErrProp, fetchAccSelection } from "./api/accuracy";
+import { RW_CLASSES, RW_CLASS_LABEL, RW_CUTOFFS, RW_PRODUCER, type RwClass } from "./api/runway";
 import { fmtHgValue, hgAggLabel, hgMetricInfo, hgMetricLabel } from "./api/highgrade";
 import { selectByPolygon } from "./api/select";
 import { fetchWellProduction } from "./api/production";
@@ -56,6 +57,21 @@ const ACC_GRID_LINE = "acc-grid-line";
 // nearby that are NOT analogs (api/workup.ts -> geo).
 const WK_SOURCE = "workup";
 const WK_LAYERS = ["wk-casing", "wk-nearby", "wk-analog", "wk-location", "wk-label"];
+// Runway tab: the chosen operator's DSUs, producers and BOX sticks (api/runway.ts).
+const RW_DSU_SOURCE = "rw-dsus";
+const RW_DSU_FILL = "rw-dsus-fill";
+const RW_DSU_LINE = "rw-dsus-line";
+const RW_PROD_SOURCE = "rw-producers";
+const RW_PROD_LINE = "rw-producers-line";
+const RW_STICK_SOURCE = "rw-sticks";
+const RW_STICK_LINE = "rw-sticks-line";
+const RW_STICK_DASHED = "rw-sticks-dashed"; // no BOX forecast: dashed, like the Map tab
+const RW_STICK_HIT = "rw-sticks-hit";
+const RW_DSU_PICKED = "rw-dsus-picked";     // outline of the picked DSUs, drawn over the sticks
+const RW_LAYERS = [RW_DSU_FILL, RW_DSU_LINE, RW_PROD_LINE, RW_STICK_LINE, RW_STICK_DASHED, RW_STICK_HIT, RW_DSU_PICKED];
+// stick color = its class at the cutoff; `match` on the property, so a missing class is grey, never a color
+const rwStickColor = (cut: string) =>
+  ["match", ["get", `cls_${cut}`], ...RW_CLASSES.flatMap((c) => [c.key, c.color]), "#a1a1aa"];
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 let pmtilesRegistered = false;
@@ -220,6 +236,10 @@ export function MapView() {
   const workup = useMapStore((s) => s.workup);
   const workupOnMap = useMapStore((s) => s.workupOnMap);
   const workupZoom = useMapStore((s) => s.workupZoom);
+  const runwayDetail = useMapStore((s) => s.runwayDetail);
+  const runwayCutoff = useMapStore((s) => s.runwayCutoff);
+  const runwayDsus = useMapStore((s) => s.runwayDsus);
+  const lastFitRunwayRef = useRef<unknown>(null);
 
   // -------- init map (once) --------
   useEffect(() => {
@@ -407,6 +427,61 @@ export function MapView() {
             console.error("grid cell selection failed", err);
             useMapStore.getState().setAccSelection(null, poly);
           });
+      });
+
+      // Runway tab: DSU polygons under the operator's producers and BOX sticks. A picked DSU
+      // (feature-state `picked`, set from the store) is filled and outlined harder.
+      map.addSource(RW_DSU_SOURCE, { type: "geojson", data: EMPTY_FC });
+      map.addSource(RW_PROD_SOURCE, { type: "geojson", data: EMPTY_FC });
+      map.addSource(RW_STICK_SOURCE, { type: "geojson", data: EMPTY_FC });
+      const picked = ["boolean", ["feature-state", "picked"], false];
+      map.addLayer({
+        id: RW_DSU_FILL, type: "fill", source: RW_DSU_SOURCE, layout: { visibility: "none" },
+        paint: { "fill-color": "#0ea5e9", "fill-opacity": ["case", picked, 0.3, 0.07] },
+      } as never);
+      map.addLayer({
+        id: RW_DSU_LINE, type: "line", source: RW_DSU_SOURCE, layout: { visibility: "none" },
+        paint: { "line-color": "#0369a1", "line-width": 0.7, "line-opacity": 0.8 },
+      });
+      map.addLayer({
+        id: RW_PROD_LINE, type: "line", source: RW_PROD_SOURCE, layout: { visibility: "none" },
+        paint: { "line-color": RW_PRODUCER, "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.4, 10, 0.9, 13, 1.8] },
+      });
+      const rwWidth = ["interpolate", ["linear"], ["zoom"], 6, 0.8, 10, 1.6, 13, 3.2];
+      map.addLayer({
+        id: RW_STICK_LINE, type: "line", source: RW_STICK_SOURCE, layout: { visibility: "none" },
+        filter: ["!=", ["get", "cls_pv10"], "no_forecast"],
+        paint: { "line-color": rwStickColor("pv10"), "line-width": rwWidth },
+      } as never);
+      map.addLayer({
+        id: RW_STICK_DASHED, type: "line", source: RW_STICK_SOURCE, layout: { visibility: "none" },
+        filter: ["==", ["get", "cls_pv10"], "no_forecast"],
+        paint: { "line-color": rwStickColor("pv10"), "line-width": rwWidth, "line-dasharray": [2, 1.5] },
+      } as never);
+      map.addLayer({
+        id: RW_STICK_HIT, type: "line", source: RW_STICK_SOURCE, layout: { visibility: "none" },
+        paint: { "line-color": "#000000", "line-opacity": 0, "line-width": 9 },
+      });
+      map.addLayer({
+        id: RW_DSU_PICKED, type: "line", source: RW_DSU_SOURCE, layout: { visibility: "none" },
+        paint: { "line-color": "#111827", "line-width": 3, "line-opacity": ["case", picked, 1, 0] },
+      } as never);
+      // Hover: the stick under the cursor, else the DSU. Click a DSU to pick / unpick it.
+      map.on("mousemove", RW_DSU_FILL, (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        map.getCanvas().style.cursor = "pointer";
+        const cut = useMapStore.getState().runwayCutoff;
+        const stick = map.queryRenderedFeatures(e.point, { layers: [RW_STICK_HIT] })[0];
+        popupRef.current!.setLngLat(e.lngLat)
+          .setHTML(stick ? rwStickPopupHtml(stick.properties, cut) : rwDsuPopupHtml(f.properties, cut)).addTo(map);
+      });
+      map.on("mouseleave", RW_DSU_FILL, () => { map.getCanvas().style.cursor = ""; popupRef.current?.remove(); });
+      map.on("click", RW_DSU_FILL, (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        // stacked DSUs overlap: take the smallest one under the cursor
+        const fs = [...(e.features ?? [])].sort((a, b) => Number(a.properties?.acres ?? 0) - Number(b.properties?.acres ?? 0));
+        const pad = fs[0]?.properties?.pad_key as string | undefined;
+        if (pad) useMapStore.getState().toggleRunwayDsu(pad);
       });
 
       // BOX workup cohort (on top of the sticks): analogs orange, nearby non-analogs violet
@@ -665,6 +740,7 @@ export function MapView() {
     };
     show(STICK_LAYERS, appMode === "map");
     show([HG_FILL, HG_LINE], appMode === "highgrade");
+    show(RW_LAYERS, appMode === "runway");
     show([ACC_LINE, ACC_HIT], appMode === "accuracy" && accMapView === "wells");
     show([ACC_GRID_FILL, ACC_GRID_LINE], appMode === "accuracy" && accMapView === "grid");
   }, [appMode, accMapView, styleLoaded]);
@@ -689,6 +765,45 @@ export function MapView() {
       src.setData(EMPTY_FC);
     }
   }, [highgrade, styleLoaded]);
+
+  // -------- runway: the chosen operator's layers; fit the map to a newly loaded operator --------
+  useEffect(() => {
+    if (!styleLoaded) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const put = (id: string, fc: GeoJSON.FeatureCollection | undefined) =>
+      (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(fc ?? EMPTY_FC);
+    put(RW_DSU_SOURCE, runwayDetail?.dsus);
+    put(RW_PROD_SOURCE, runwayDetail?.producers);
+    put(RW_STICK_SOURCE, runwayDetail?.sticks);
+    if (runwayDetail && lastFitRunwayRef.current !== runwayDetail) {
+      const bb = geomsBbox(runwayDetail.dsus.features.map((f) => f.geometry));
+      // clear the operator list (left) and the summary (right)
+      if (bb) map.fitBounds(bb, { padding: { left: 440, right: 420, top: 70, bottom: 40 }, duration: 600, maxZoom: 12 });
+    }
+    lastFitRunwayRef.current = runwayDetail;
+  }, [runwayDetail, styleLoaded]);
+
+  // -------- runway: stick color follows the cutoff; picked DSUs -> feature-state --------
+  useEffect(() => {
+    if (!styleLoaded) return;
+    const map = mapRef.current;
+    if (!map) return;
+    for (const id of [RW_STICK_LINE, RW_STICK_DASHED]) {
+      if (map.getLayer(id)) map.setPaintProperty(id, "line-color", rwStickColor(runwayCutoff) as never);
+    }
+  }, [runwayCutoff, styleLoaded]);
+  useEffect(() => {
+    if (!styleLoaded) return;
+    const map = mapRef.current;
+    if (!map || !map.getSource(RW_DSU_SOURCE)) return;
+    try {
+      map.removeFeatureState({ source: RW_DSU_SOURCE });
+      for (const k of runwayDsus) map.setFeatureState({ source: RW_DSU_SOURCE, id: Number(k) }, { picked: true });
+    } catch (e) {
+      console.warn("runway DSU highlight skipped", e); // a style still loading (dev hot reload) must not take the map down
+    }
+  }, [runwayDsus, runwayDetail, styleLoaded]);
 
   // -------- BOX workup cohort -> layer data (Map tab only, when shown) --------
   useEffect(() => {
@@ -836,6 +951,35 @@ function padPopupHtml(p: Record<string, unknown>, metric: string, agg: string, e
         ${flowRow}
       </table>
       <div class="count" style="margin:2px 0 0">click for the BOX workup + gunbarrel</div>
+    </div>`;
+}
+
+function rwDsuPopupHtml(p: Record<string, unknown>, cut: string): string {
+  const cutLabel = RW_CUTOFFS.find((c) => c.value === cut)?.label ?? cut;
+  return `
+    <div>
+      <div class="mtt-name">${esc(p.pad_name ?? p.pad_key)}</div>
+      <table class="mtt-table">
+        <tr><td>Inventory locations</td><td>${fmtInt(p.locations)}</td></tr>
+        <tr><td>Clear ${esc(cutLabel)}</td><td>${fmtInt(p[`pos_${cut}`])}</td></tr>
+        <tr><td>Acres</td><td>${fmtInt(p.acres)}</td></tr>
+        <tr><td>Operator from</td><td>${esc(p.operator_source)}</td></tr>
+      </table>
+      <div class="count" style="margin:2px 0 0">click to pick it for a gunbarrel</div>
+    </div>`;
+}
+
+function rwStickPopupHtml(p: Record<string, unknown>, cut: string): string {
+  return `
+    <div>
+      <div class="mtt-name">BOX stick ${esc(p.stick_id)}</div>
+      <table class="mtt-table">
+        <tr><td>Bench</td><td>${esc(p.bench)}</td></tr>
+        <tr><td>Class</td><td>${esc(RW_CLASS_LABEL[p[`cls_${cut}`] as RwClass] ?? p[`cls_${cut}`])}</td></tr>
+        <tr><td>Lateral</td><td>${fmtInt(p.ll_ft)} ft</td></tr>
+        <tr><td>Landing TVD</td><td>${fmtInt(p.tvd)} ft</td></tr>
+        <tr><td>Nightly status</td><td>${esc(p.status)}</td></tr>
+      </table>
     </div>`;
 }
 

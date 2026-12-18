@@ -13,6 +13,7 @@ from app.api import (
     highgrade,
     layers,
     production,
+    runway,
     select,
     tiles,
     workup,
@@ -44,3 +45,4 @@ app.include_router(highgrade.router, prefix="/api")
 app.include_router(box.router, prefix="/api")
 app.include_router(workup.router, prefix="/api")
 app.include_router(accuracy.router, prefix="/api")
+app.include_router(runway.router, prefix="/api")

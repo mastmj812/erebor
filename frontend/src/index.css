@@ -266,3 +266,21 @@ button.link { background: none; border: none; color: #2563eb; cursor: pointer; f
 .box-prov { border-left: 3px solid #f59e0b; padding: 2px 0 2px 8px; margin: 6px 0; }
 .box-prov.fail { border-left-color: #f87171; }
 .box-tbl td.box-hold { background: #fef2f2; }
+
+/* Runway tab: remaining BOX inventory life by operator. */
+.runway { width: 400px; display: flex; flex-direction: column; }
+.rw-find { width: 100%; box-sizing: border-box; font-size: 12px; padding: 4px 6px; margin-bottom: 4px; border: 1px solid #d4d4d8; border-radius: 4px; }
+.rw-list { flex: 1 1 auto; min-height: 120px; overflow-y: auto; border: 1px solid #e4e4e7; border-radius: 4px; }
+.rw-table { margin: 0; }
+.rw-table th { position: sticky; top: 0; background: #f4f4f5; cursor: pointer; user-select: none; padding: 3px 4px; white-space: nowrap; }
+.rw-table td { padding: 2px 4px; }
+.rw-table td.rw-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rw-table tr.rw-basin td { font-weight: 700; background: #fafafa; border-bottom: 1px solid #d4d4d8; position: sticky; top: 22px; }
+.rw-table tr.rw-row { cursor: pointer; }
+.rw-table tr.rw-row:hover td { background: #eff6ff; }
+.rw-table tr.rw-row.on td { background: #2563eb; color: #fff; }
+.rw-summary { width: 380px; max-height: calc(100vh - 24px); box-sizing: border-box; }
+.rw-summary .val-table { margin-bottom: 8px; }
+.rw-go { padding: 5px 10px; border: 1px solid #2563eb; background: #2563eb; color: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; }
+.rw-gb-win { width: 940px; height: 560px; z-index: 8; }
+.rw-gb-cell { width: 436px; height: 300px; display: flex; align-items: center; justify-content: center; background: #fafafa; border-radius: 4px; margin: 0; }

@@ -15,7 +15,8 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8077",
+        // EREBOR_API points a second checkout (a worktree on other ports) at its own backend
+        target: process.env.EREBOR_API ?? "http://127.0.0.1:8077",
         changeOrigin: true,
       },
     },

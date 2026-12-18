@@ -68,7 +68,8 @@ const RW_STICK_LINE = "rw-sticks-line";
 const RW_STICK_DASHED = "rw-sticks-dashed"; // no BOX forecast: dashed, like the Map tab
 const RW_STICK_HIT = "rw-sticks-hit";
 const RW_DSU_PICKED = "rw-dsus-picked";     // outline of the picked DSUs, drawn over the sticks
-const RW_LAYERS = [RW_DSU_FILL, RW_DSU_LINE, RW_PROD_LINE, RW_STICK_LINE, RW_STICK_DASHED, RW_STICK_HIT, RW_DSU_PICKED];
+const RW_DEAL_LINE = "rw-deals-line";      // the uploaded deal outline, over the runway layers
+const RW_LAYERS = [RW_DSU_FILL, RW_DSU_LINE, RW_PROD_LINE, RW_STICK_LINE, RW_STICK_DASHED, RW_STICK_HIT, RW_DSU_PICKED, RW_DEAL_LINE];
 // stick color = its class at the cutoff; `match` on the property, so a missing class is grey, never a color
 const rwStickColor = (cut: string) =>
   ["match", ["get", `cls_${cut}`], ...RW_CLASSES.flatMap((c) => [c.key, c.color]), "#a1a1aa"];
@@ -466,6 +467,13 @@ export function MapView() {
         id: RW_DSU_PICKED, type: "line", source: RW_DSU_SOURCE, layout: { visibility: "none" },
         paint: { "line-color": "#111827", "line-width": 3, "line-opacity": ["case", picked, 1, 0] },
       } as never);
+      // An uploaded deal sits UNDER the Map tab's sticks; the runway layers above would bury it,
+      // so this tab draws the outline again on top, and the labels move above everything.
+      map.addLayer({
+        id: RW_DEAL_LINE, type: "line", source: DEALS_SOURCE, layout: { visibility: "none" },
+        paint: { "line-color": "#ea580c", "line-width": 2.5 },
+      });
+      map.moveLayer("deals-label");
       // Hover: the stick under the cursor, else the DSU. Click a DSU to pick / unpick it.
       map.on("mousemove", RW_DSU_FILL, (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
         const f = e.features?.[0];

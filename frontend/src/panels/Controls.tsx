@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   ECON_METRICS,
@@ -13,7 +13,8 @@ import {
   type FlowFilter,
 } from "../api/boxMap";
 import { PROX_GROUP_LABELS, fetchBoxMeta, type ProxGroup } from "../api/highgrade";
-import { selectByPolygon, uploadDeals } from "../api/select";
+import { selectByPolygon } from "../api/select";
+import { DealUpload } from "./DealUpload";
 import { blueoxLegend, colorForBlueox } from "../map/formations";
 import { NOT_COVERED_CLASSES, RANGE_METRICS, rangeMetricInfo, type RangeMetric } from "../map/screen";
 import { useMapStore, type OverlayKey, type SelectionRule } from "../store";
@@ -64,9 +65,6 @@ export function Controls() {
   const rule = useMapStore((s) => s.selectionRule);
   const setSelectionRule = useMapStore((s) => s.setSelectionRule);
   const setSelection = useMapStore((s) => s.setSelection);
-  const deals = useMapStore((s) => s.deals);
-  const setDeals = useMapStore((s) => s.setDeals);
-  const setDealZoom = useMapStore((s) => s.setDealZoom);
   const unitFilter = useMapStore((s) => s.unitFilter);
   const setUnitFilter = useMapStore((s) => s.setUnitFilter);
   const colorMode = useMapStore((s) => s.colorMode);
@@ -75,7 +73,6 @@ export function Controls() {
   const toggleMapFormation = useMapStore((s) => s.toggleMapFormation);
   const clearMapFormations = useMapStore((s) => s.clearMapFormations);
 
-  const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [unitText, setUnitText] = useState("");
   // setBasin clears the store's unitFilter; clear the box with it so it never shows dead terms.
@@ -142,26 +139,6 @@ export function Controls() {
       console.error(e);
     } finally {
       setBusy(null);
-    }
-  };
-
-  // Display-only: zoom the map to one deal polygon. Selection stays a manual
-  // lasso/box draw — an uploaded shapefile never auto-selects sticks.
-  const zoomToDeal = (index: number) => {
-    const d = useMapStore.getState().deals?.find((x) => x.index === index);
-    if (d) setDealZoom(d.geometry);
-  };
-
-  const onUpload = async (file: File) => {
-    try {
-      setBusy("Reading deal file…");
-      const ds = await uploadDeals(file);
-      setDeals(ds); // MapView displays the polygons + fits the view to them
-    } catch (e) {
-      alert(`Deal upload failed: ${e}`);
-    } finally {
-      setBusy(null);
-      if (fileRef.current) fileRef.current.value = "";
     }
   };
 
@@ -381,40 +358,7 @@ export function Controls() {
         <button className={drawMode === "box" ? "active" : ""} onClick={() => setDrawMode(drawMode === "box" ? "off" : "box")}>Box</button>
         <button onClick={() => { setDrawMode("off"); setSelection(null, null); }}>Clear</button>
       </div>
-      <input
-        ref={fileRef}
-        type="file"
-        accept=".zip,.gpkg"
-        style={{ fontSize: 12, width: "100%" }}
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUpload(f); }}
-      />
-      <div style={{ fontSize: 11, color: "#71717a", margin: "4px 0 6px" }}>
-        Upload a shapefile (.zip) or GeoPackage (.gpkg) — displayed on the map only. Select wells with Lasso/Box.
-      </div>
-      {deals && deals.length > 0 && (
-        <div className="row" style={{ marginBottom: 8 }}>
-          <label htmlFor="deal-pick" style={{ fontSize: 12 }}>Zoom to:</label>
-          <select
-            id="deal-pick"
-            style={{ flex: 1, fontSize: 12 }}
-            value=""
-            onChange={(e) => { if (e.target.value !== "") zoomToDeal(Number(e.target.value)); }}
-          >
-            <option value="" disabled>{deals.length} polygon{deals.length > 1 ? "s" : ""}…</option>
-            {deals.map((d) => (
-              <option key={d.index} value={d.index}>{d.label}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            title="Remove the uploaded shapefile from the map"
-            style={{ fontSize: 11, cursor: "pointer" }}
-            onClick={() => setDeals(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <DealUpload note="Upload a shapefile (.zip) or GeoPackage (.gpkg) — displayed on the map only. Select wells with Lasso/Box." />
 
       <h3>Selection rule</h3>
       <div className="seg">

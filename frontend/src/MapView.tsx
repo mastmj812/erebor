@@ -36,7 +36,11 @@ import { DrawingController, bboxToPolygon, type GeoJsonPolygon } from "./map/dra
 import { choroplethFillColor, padScale } from "./map/highgradeColors";
 import { accuracyGridFill, accuracyLineColor } from "./map/accuracyColors";
 import { accErrProp, fetchAccSelection } from "./api/accuracy";
-import { RW_CLASSES, RW_CLASS_LABEL, RW_CUTOFFS, RW_PRODUCER, type RwClass } from "./api/runway";
+import {
+  RW_CLASSES, RW_CLASS_LABEL, RW_CUTOFFS, RW_OFF_RAMP, RW_PRODUCER, RW_WEAK_DSU, RW_YEAR_STOPS, rwPvScale, rwYearRange,
+  type RwClass, type RwColor, type RwCutoff, type RwDetail,
+} from "./api/runway";
+import { HG_HIGH, HG_LOW, HG_MID } from "./map/highgradeColors";
 import { fmtHgValue, hgAggLabel, hgMetricInfo, hgMetricLabel } from "./api/highgrade";
 import { selectByPolygon } from "./api/select";
 import { fetchWellProduction } from "./api/production";
@@ -69,10 +73,40 @@ const RW_STICK_DASHED = "rw-sticks-dashed"; // no BOX forecast: dashed, like the
 const RW_STICK_HIT = "rw-sticks-hit";
 const RW_DSU_PICKED = "rw-dsus-picked";     // outline of the picked DSUs, drawn over the sticks
 const RW_DEAL_LINE = "rw-deals-line";      // the uploaded deal outline, over the runway layers
-const RW_LAYERS = [RW_DSU_FILL, RW_DSU_LINE, RW_PROD_LINE, RW_STICK_LINE, RW_STICK_DASHED, RW_STICK_HIT, RW_DSU_PICKED, RW_DEAL_LINE];
+const RW_DSU_WEAK = "rw-dsus-weak";         // dashed outline: the operator is not from a well in the DSU
+const RW_LAYERS = [RW_DSU_FILL, RW_DSU_LINE, RW_DSU_WEAK, RW_PROD_LINE, RW_STICK_LINE, RW_STICK_DASHED, RW_STICK_HIT, RW_DSU_PICKED, RW_DEAL_LINE];
 // stick color = its class at the cutoff; `match` on the property, so a missing class is grey, never a color
-const rwStickColor = (cut: string) =>
+const rwClassColor = (cut: string) =>
   ["match", ["get", `cls_${cut}`], ...RW_CLASSES.flatMap((c) => [c.key, c.color]), "#a1a1aa"];
+// The three color modes. A ramp applies only where it has a value (PV30 per ft: priced sticks that
+// clear or do not; year: sticks the drill-out reaches); every other stick is one light grey, so a
+// class color is never mistaken for a point on the ramp.
+function rwStickColor(mode: RwColor, cut: RwCutoff, detail: RwDetail | null): unknown {
+  if (mode === "pv30ft") {
+    const sc = detail ? rwPvScale(detail, cut) : null;
+    const ramp = sc
+      ? ["interpolate", ["linear"], ["to-number", ["get", "pv30_ft"]], sc.lo, HG_LOW, sc.mid, HG_MID, sc.hi, HG_HIGH]
+      : HG_MID;
+    return ["case", ["all", ["has", "pv30_ft"], ["in", ["get", `cls_${cut}`], ["literal", ["pos", "neg"]]]], ramp, RW_OFF_RAMP];
+  }
+  if (mode === "year") {
+    if (!detail) return RW_OFF_RAMP;
+    const yr = rwYearRange(detail, cut);
+    return ["case", ["has", `yr_${cut}`],
+      ["interpolate", ["linear"], ["to-number", ["get", `yr_${cut}`]],
+        yr.first, RW_YEAR_STOPS[0], yr.mid, RW_YEAR_STOPS[1], yr.last, RW_YEAR_STOPS[2]],
+      RW_OFF_RAMP];
+  }
+  return rwClassColor(cut);
+}
+// View filter of the stick layers: hidden classes and the bench pick. `dashed` = the no-forecast layer.
+function rwStickFilter(cut: string, hidden: string[], benches: string[], dashed: boolean | null): unknown {
+  const f: unknown[] = ["all"];
+  if (dashed != null) f.push([dashed ? "==" : "!=", ["get", `cls_${cut}`], "no_forecast"]);
+  if (hidden.length) f.push(["!", ["in", ["get", `cls_${cut}`], ["literal", hidden]]]);
+  if (benches.length) f.push(["in", ["get", "bench"], ["literal", benches]]);
+  return f;
+}
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 let pmtilesRegistered = false;
@@ -240,6 +274,9 @@ export function MapView() {
   const runwayDetail = useMapStore((s) => s.runwayDetail);
   const runwayCutoff = useMapStore((s) => s.runwayCutoff);
   const runwayDsus = useMapStore((s) => s.runwayDsus);
+  const runwayColor = useMapStore((s) => s.runwayColor);
+  const runwayHidden = useMapStore((s) => s.runwayHidden);
+  const runwayBenches = useMapStore((s) => s.runwayBenches);
   const lastFitRunwayRef = useRef<unknown>(null);
 
   // -------- init map (once) --------
@@ -445,6 +482,11 @@ export function MapView() {
         paint: { "line-color": "#0369a1", "line-width": 0.7, "line-opacity": 0.8 },
       });
       map.addLayer({
+        id: RW_DSU_WEAK, type: "line", source: RW_DSU_SOURCE, layout: { visibility: "none" },
+        filter: ["!=", ["get", "source"], "wells"],
+        paint: { "line-color": RW_WEAK_DSU, "line-width": 1.6, "line-dasharray": [3, 2] },
+      });
+      map.addLayer({
         id: RW_PROD_LINE, type: "line", source: RW_PROD_SOURCE, layout: { visibility: "none" },
         paint: { "line-color": RW_PRODUCER, "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.4, 10, 0.9, 13, 1.8] },
       });
@@ -452,12 +494,12 @@ export function MapView() {
       map.addLayer({
         id: RW_STICK_LINE, type: "line", source: RW_STICK_SOURCE, layout: { visibility: "none" },
         filter: ["!=", ["get", "cls_pv10"], "no_forecast"],
-        paint: { "line-color": rwStickColor("pv10"), "line-width": rwWidth },
+        paint: { "line-color": rwClassColor("pv10"), "line-width": rwWidth },
       } as never);
       map.addLayer({
         id: RW_STICK_DASHED, type: "line", source: RW_STICK_SOURCE, layout: { visibility: "none" },
         filter: ["==", ["get", "cls_pv10"], "no_forecast"],
-        paint: { "line-color": rwStickColor("pv10"), "line-width": rwWidth, "line-dasharray": [2, 1.5] },
+        paint: { "line-color": rwClassColor("pv10"), "line-width": rwWidth, "line-dasharray": [2, 1.5] },
       } as never);
       map.addLayer({
         id: RW_STICK_HIT, type: "line", source: RW_STICK_SOURCE, layout: { visibility: "none" },
@@ -486,9 +528,8 @@ export function MapView() {
       });
       map.on("mouseleave", RW_DSU_FILL, () => { map.getCanvas().style.cursor = ""; popupRef.current?.remove(); });
       map.on("click", RW_DSU_FILL, (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
-        // stacked DSUs overlap: take the smallest one under the cursor
-        const fs = [...(e.features ?? [])].sort((a, b) => Number(a.properties?.acres ?? 0) - Number(b.properties?.acres ?? 0));
-        const pad = fs[0]?.properties?.pad_key as string | undefined;
+        // the record DSU polygons do not overlap, so the cursor is over one DSU: pick / unpick it
+        const pad = e.features?.[0]?.properties?.pad_key as string | undefined;
         if (pad) useMapStore.getState().toggleRunwayDsu(pad);
       });
 
@@ -786,8 +827,8 @@ export function MapView() {
     put(RW_STICK_SOURCE, runwayDetail?.sticks);
     if (runwayDetail && lastFitRunwayRef.current !== runwayDetail) {
       const bb = geomsBbox(runwayDetail.dsus.features.map((f) => f.geometry));
-      // clear the operator list (left) and the summary (right)
-      if (bb) map.fitBounds(bb, { padding: { left: 440, right: 420, top: 70, bottom: 40 }, duration: 600, maxZoom: 12 });
+      // clear the operator list and the legend (left) and the summary (right)
+      if (bb) map.fitBounds(bb, { padding: { left: 700, right: 420, top: 70, bottom: 40 }, duration: 600, maxZoom: 12 });
     }
     lastFitRunwayRef.current = runwayDetail;
   }, [runwayDetail, styleLoaded]);
@@ -797,10 +838,16 @@ export function MapView() {
     if (!styleLoaded) return;
     const map = mapRef.current;
     if (!map) return;
+    const color = rwStickColor(runwayColor, runwayCutoff, runwayDetail) as never;
     for (const id of [RW_STICK_LINE, RW_STICK_DASHED]) {
-      if (map.getLayer(id)) map.setPaintProperty(id, "line-color", rwStickColor(runwayCutoff) as never);
+      if (map.getLayer(id)) map.setPaintProperty(id, "line-color", color);
     }
-  }, [runwayCutoff, styleLoaded]);
+    // the class and bench picks: a view filter on the three stick layers, nothing else
+    const filt = (dashed: boolean | null) => rwStickFilter(runwayCutoff, runwayHidden, runwayBenches, dashed) as never;
+    if (map.getLayer(RW_STICK_LINE)) map.setFilter(RW_STICK_LINE, filt(false));
+    if (map.getLayer(RW_STICK_DASHED)) map.setFilter(RW_STICK_DASHED, filt(true));
+    if (map.getLayer(RW_STICK_HIT)) map.setFilter(RW_STICK_HIT, filt(null));
+  }, [runwayCutoff, runwayColor, runwayHidden, runwayBenches, runwayDetail, styleLoaded]);
   useEffect(() => {
     if (!styleLoaded) return;
     const map = mapRef.current;
@@ -984,6 +1031,8 @@ function rwStickPopupHtml(p: Record<string, unknown>, cut: string): string {
       <table class="mtt-table">
         <tr><td>Bench</td><td>${esc(p.bench)}</td></tr>
         <tr><td>Class</td><td>${esc(RW_CLASS_LABEL[p[`cls_${cut}`] as RwClass] ?? p[`cls_${cut}`])}</td></tr>
+        ${p.pv30_ft == null ? "" : `<tr><td>PV30</td><td>${Number(p.pv30_ft) < 0 ? "−" : ""}$${fmtInt(Math.abs(Number(p.pv30_ft)))} / ft (Steven, display only)</td></tr>`}
+        ${p[`yr_${cut}`] == null ? "" : `<tr><td>Year drilled</td><td>${esc(p[`yr_${cut}`])} (modelled, best first)</td></tr>`}
         <tr><td>Lateral</td><td>${fmtInt(p.ll_ft)} ft</td></tr>
         <tr><td>Landing TVD</td><td>${fmtInt(p.tvd)} ft</td></tr>
         <tr><td>Nightly status</td><td>${esc(p.status)}</td></tr>

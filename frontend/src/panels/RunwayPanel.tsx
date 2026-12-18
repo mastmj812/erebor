@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 
 import {
-  RW_CLASSES, RW_CUTOFFS, RW_PRODUCER, fetchRunwayOperator, fetchRunwayOperators, fmtMMft, fmtYears, rwEconLabel,
+  RW_CLASSES, RW_COLORS, RW_CUTOFFS, RW_MIN_PACE_FT, RW_OFF_RAMP, RW_PRODUCER, RW_WEAK_DSU, RW_YEAR_STOPS,
+  fetchRunwayOperator, fetchRunwayOperators, fmtMMft, fmtYears, rwEconLabel, rwPvScale, rwYearRange,
   type RwCut, type RwCutoff, type RwTally,
 } from "../api/runway";
+import { HG_GRADIENT_CSS } from "../map/highgradeColors";
+import { ChipGroup } from "./ChipGroup";
 import { useMapStore } from "../store";
 import { DealUpload } from "./DealUpload";
 
@@ -49,6 +52,8 @@ export function RunwayPanel() {
   const [error, setError] = useState<string | null>(null);
   const [find, setFind] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "pace", desc: true });
+  const minPace = useMapStore((s) => s.runwayMinPace);
+  const setMinPace = useMapStore((s) => s.setRunwayMinPace);
 
   useEffect(() => {
     let live = true;
@@ -76,14 +81,16 @@ export function RunwayPanel() {
   const rows = useMemo(() => {
     if (!list) return [];
     const q = find.trim().toLowerCase();
-    const out = list.operators.filter((r) => !q || r.operator.toLowerCase().includes(q));
+    // the chosen operator always stays in the list, whatever the switch says
+    const out = list.operators.filter((r) => (!q || r.operator.toLowerCase().includes(q))
+      && (!minPace || r.pace_ft >= RW_MIN_PACE_FT || r.operator === operator));
     const dir = sort.desc ? -1 : 1;
     return out.sort((a, b) => {
       const va = sortValue(a, a.cutoffs[cut], sort.key), vb = sortValue(b, b.cutoffs[cut], sort.key);
       const d = typeof va === "string" ? va.localeCompare(vb as string) : va - (vb as number);
       return d !== 0 ? d * dir : a.operator.localeCompare(b.operator);
     });
-  }, [list, find, sort, cut]);
+  }, [list, find, sort, cut, minPace, operator]);
 
   const head = (h: (typeof HEADS)[number]) => (
     <th key={h.key} className={h.key === "operator" ? "" : "num"} title={h.title}
@@ -121,6 +128,11 @@ export function RunwayPanel() {
       {list && (
         <>
           <input className="rw-find" placeholder="Find an operator" value={find} onChange={(e) => setFind(e.target.value)} />
+          <label className="row" style={{ fontSize: 12, margin: "0 0 4px" }}
+            title="Hides operators that brought on less than this in covered benches, whose years are mostly noise. The basin total is unchanged.">
+            <input type="checkbox" checked={minPace} onChange={(e) => setMinPace(e.target.checked)} />
+            Only operators with a pace of {fmtMMft(RW_MIN_PACE_FT)} MMft / yr or more
+          </label>
           <div className="rw-list">
             <table className="val-table bench-table rw-table">
               <thead><tr>{HEADS.map(head)}</tr></thead>
@@ -155,24 +167,85 @@ export function RunwayPanel() {
 export function RunwayLegend() {
   const detail = useMapStore((s) => s.runwayDetail);
   const cut = useMapStore((s) => s.runwayCutoff);
+  const color = useMapStore((s) => s.runwayColor);
+  const setColor = useMapStore((s) => s.setRunwayColor);
+  const hidden = useMapStore((s) => s.runwayHidden);
+  const toggleClass = useMapStore((s) => s.toggleRunwayClass);
+  const benches = useMapStore((s) => s.runwayBenches);
+  const toggleBench = useMapStore((s) => s.toggleRunwayBench);
   if (!detail) return null;
   const c = detail.summary.cutoffs[cut];
+  const cutLabel = RW_CUTOFFS.find((x) => x.value === cut)?.label;
+  const scale = color === "pv30ft" ? rwPvScale(detail, cut) : null;
+  const yr = rwYearRange(detail, cut);
+  const y0 = yr.first;
+  const noPace = !(detail.summary.pace_ft > 0);
+  const benchOptions = detail.benches.filter((b) => b.covered && b.locations > 0).map((b) => b.bench).sort();
+  const usd = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(Math.round(v)).toLocaleString()}`;
   return (
     <div className="panel legend rw-legend">
-      <h3>BOX sticks · {RW_CUTOFFS.find((x) => x.value === cut)?.label}</h3>
-      {RW_CLASSES.map((k) => (
-        <div className="item" key={k.key} title={k.note}>
-          <span className={k.key === "no_forecast" ? "swatch dashed" : "swatch"}
-            style={k.key === "no_forecast" ? { borderColor: k.color } : { background: k.color }} />
-          <span className="legend-label">{k.label}</span>
-          <span className="legend-count">{c.n[k.key].toLocaleString()}</span>
+      <h3>BOX sticks · {cutLabel}</h3>
+      <div className="seg sm" style={{ marginBottom: 6 }}>
+        {RW_COLORS.map((m) => (
+          <button key={m.value} className={color === m.value ? "active" : ""} style={{ flex: 1, textTransform: "none" }}
+            onClick={() => setColor(m.value)}>{m.label}</button>
+        ))}
+      </div>
+      {color === "pv30ft" && (
+        <div className="legend-group">
+          {scale ? (
+            <>
+              <div className="hg-bar" style={{ background: HG_GRADIENT_CSS }} />
+              <div className="hg-bar-labels"><span>≤ {usd(scale.lo)}</span><span>P50 {usd(scale.mid)}</span><span>≥ {usd(scale.hi)}</span></div>
+            </>
+          ) : <div className="count" style={{ margin: 0 }}>No priced stick to scale.</div>}
+          <div className="count" style={{ margin: "2px 0 0" }}>
+            PV30 per lateral ft, Steven, display only. Scale = this operator's P5–P95. Light grey = unpriced,
+            flow-flagged or no BOX forecast.
+          </div>
         </div>
-      ))}
+      )}
+      {color === "year" && (
+        <div className="legend-group">
+          <div className="hg-bar" style={{ background: `linear-gradient(to right, ${RW_YEAR_STOPS.join(", ")})` }} />
+          <div className="hg-bar-labels"><span>{y0}</span><span>{Math.round(yr.mid)}</span><span>{yr.last}</span></div>
+          <div className="count" style={{ margin: "2px 0 0" }}>
+            {noPace
+              ? "This operator has no pace here, so the model drills nothing."
+              : `Modelled upper bound: the operator drills its own sticks that clear ${cutLabel}, best PV30 per ft first, at its flat pace from ${y0}.`}
+            {" "}Light grey = not drilled in the model.
+          </div>
+        </div>
+      )}
+      <div className="count" style={{ margin: "0 0 2px" }}>Click a class to hide or show it on the map. Counts do not change.</div>
+      {RW_CLASSES.map((k) => {
+        const off = hidden.includes(k.key);
+        // class colors only mean something in class mode; in a ramp mode the rows are just the filter
+        const sw = color === "class" ? k.color : RW_OFF_RAMP;
+        return (
+          <div className="item rw-class" key={k.key} title={k.note} style={off ? { opacity: 0.4, textDecoration: "line-through" } : undefined}
+            onClick={() => toggleClass(k.key)}>
+            <span className={k.key === "no_forecast" ? "swatch dashed" : "swatch"}
+              style={k.key === "no_forecast" ? { borderColor: sw } : { background: sw }} />
+            <span className="legend-label">{k.label}</span>
+            <span className="legend-count">{c.n[k.key].toLocaleString()}</span>
+          </div>
+        );
+      })}
       <div className="item">
         <span className="swatch" style={{ background: RW_PRODUCER, height: 3 }} />
         <span className="legend-label">Its producers</span>
         <span className="legend-count">{detail.producers.features.length.toLocaleString()}</span>
       </div>
+      <div className="item">
+        <span className="swatch dashed" style={{ borderColor: RW_WEAK_DSU }} />
+        <span className="legend-label">DSU: operator not from a well in it</span>
+        <span className="legend-count">
+          {detail.dsus.features.filter((f) => f.properties?.source !== "wells").length.toLocaleString()}
+        </span>
+      </div>
+      <ChipGroup label="Benches on the map" options={benchOptions} selected={benches} onToggle={toggleBench}
+        hint="A map view only: counts, pace and years do not change." />
       <div className="count" style={{ margin: "4px 0 0" }}>Click DSUs to pick them for gunbarrels.</div>
     </div>
   );

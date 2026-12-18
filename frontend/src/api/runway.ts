@@ -37,11 +37,34 @@ export interface RwTally {
   pace_excluded_ft: number;              // ft per year in benches BOX does not cover in this basin
   cutoffs: Record<RwCutoff, RwCut>;
 }
-export interface RwOperatorRow extends RwTally { operator: string; dsus: number }
+// How firm the operator of a DSU is, firmest first (`none` = Unassigned).
+export type RwSource = "wells" | "tag" | "overlap" | "none";
+export const RW_SOURCES: { key: RwSource; label: string }[] = [
+  { key: "wells", label: "A well in the DSU" },
+  { key: "tag", label: "Novi tag, no well" },
+  { key: "overlap", label: "A well crossing the DSU" },
+  { key: "none", label: "No evidence" },
+];
+export const RW_WEAK_DSU = "#b45309"; // dashed DSU outline: the operator is not from a well in the DSU
+
+// Stick color on the map. `year` = the modelled drill-out (best PV30 per ft first at a flat pace).
+export type RwColor = "class" | "pv30ft" | "year";
+export const RW_COLORS: { value: RwColor; label: string }[] = [
+  { value: "class", label: "Class" }, { value: "pv30ft", label: "PV30 $/ft" }, { value: "year", label: "Year drilled" },
+];
+export const RW_OFF_RAMP = "#c4c4cc";   // a stick the color ramp does not apply to
+export const RW_YEAR_STOPS = ["#440154", "#21918c", "#fde725"]; // first year, midway, last year
+export const RW_MIN_PACE_FT = 250_000;  // the operator list's "has a real pace" switch, ft per year
+
+export interface RwOperatorRow extends RwTally {
+  operator: string; dsus: number;
+  by_source: Record<RwSource, { n: number; ft: number }>; // every inventory stick, by its DSU's evidence
+}
 export interface RwBench extends RwTally { bench: string; covered: boolean }
 export interface RwContext {
   basin: string;
   pace_years: number[];
+  drill_start: number;         // first year of the drill-out
   box_run: { run_id: number; report_version: string; data_through: string; code_sha: string };
   econ: EconProvenance | null; // null = the record run is not priced on the deck
   price_note: string | null;
@@ -73,6 +96,31 @@ export async function fetchRunwayOperator(basin: string, operator: string): Prom
 // One DSU's cross-section: Highgrade's endpoint with no screen, the PV as its per-location value.
 export function fetchRunwayGunbarrel(basin: string, padKey: string, cutoff: RwCutoff): Promise<GunbarrelPad> {
   return fetchHighgradeGunbarrel({ basin, pad_key: padKey, filters: {}, metric: cutoff, deck: RW_DECK });
+}
+
+// P5 / P50 / P95 of PV30 per ft over the operator's priced sticks in a ramp class at the cutoff:
+// the map ramp and its legend. null = fewer than two distinct values.
+export function rwPvScale(d: RwDetail, cut: RwCutoff): { lo: number; mid: number; hi: number } | null {
+  const v = d.sticks.features
+    .filter((f) => f.properties?.pv30_ft != null && ["pos", "neg"].includes(f.properties[`cls_${cut}`] as string))
+    .map((f) => Number(f.properties?.pv30_ft)).sort((a, b) => a - b);
+  if (v.length < 2) return null;
+  const q = (p: number) => v[Math.min(v.length - 1, Math.floor(p * (v.length - 1)))];
+  const lo = q(0.05), hi = q(0.95), mid = q(0.5);
+  if (!(hi > lo)) return null;
+  return { lo, mid: mid > lo && mid < hi ? mid : (lo + hi) / 2, hi };
+}
+
+// The drill-out's years for this operator at the cutoff: the ramp runs from the first to the last
+// (an operator that runs out in 6 years would be one color on a fixed 20-year scale).
+export function rwYearRange(d: RwDetail, cut: RwCutoff): { first: number; mid: number; last: number } {
+  let last = d.drill_start;
+  for (const f of d.sticks.features) {
+    const y = f.properties?.[`yr_${cut}`];
+    if (typeof y === "number" && y > last) last = y;
+  }
+  last = Math.max(last, d.drill_start + 2); // keep the three stops strictly ascending
+  return { first: d.drill_start, mid: (d.drill_start + last) / 2, last };
 }
 
 export const fmtMMft = (ft: number): string => (ft / 1e6).toFixed(ft >= 1e7 ? 1 : 2);

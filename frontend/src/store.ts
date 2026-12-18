@@ -12,7 +12,7 @@ import type {
 } from "./api/accuracy";
 import type { BoxLegend, EconMetric, EurStream, FlowFilter, Tier } from "./api/boxMap";
 import type { BoxMeta, HighgradeFilters, ProxGroup } from "./api/highgrade";
-import type { RwCutoff, RwDetail, RwList } from "./api/runway";
+import type { RwClass, RwColor, RwCutoff, RwDetail, RwList } from "./api/runway";
 import type { LocationWorkup } from "./api/workup";
 import type { MapRange, RangeMetric } from "./map/screen";
 import type { ColorMode } from "./map/sticksLayers";
@@ -255,6 +255,14 @@ interface MapState {
   runwayLoading: boolean;
   runwayDsus: string[];             // DSUs picked on the map (pad_key), in click order
   runwayGbOpen: boolean;            // the gunbarrel window
+  runwayColor: RwColor;             // map stick color: class, PV30 per ft, or the drill-out year
+  runwayHidden: RwClass[];          // classes hidden on the map (a view filter: no count changes)
+  runwayBenches: string[];          // benches shown on the map (empty = all; a view filter too)
+  runwayMinPace: boolean;           // operator list: only operators with a real pace
+  setRunwayColor: (c: RwColor) => void;
+  toggleRunwayClass: (k: RwClass) => void;
+  toggleRunwayBench: (b: string) => void;
+  setRunwayMinPace: (b: boolean) => void;
   setRunwayCutoff: (c: RwCutoff) => void;
   setRunwayList: (l: RwList | null) => void;
   setRunwayOperator: (o: string | null) => void;
@@ -410,6 +418,16 @@ export const useMapStore = create<MapState>((set, get) => ({
   runwayLoading: false,
   runwayDsus: [],
   runwayGbOpen: false,
+  runwayColor: "class",
+  runwayHidden: [],
+  runwayBenches: [],
+  runwayMinPace: false,
+  setRunwayColor: (c) => set({ runwayColor: c }),
+  toggleRunwayClass: (k) =>
+    set((s) => ({ runwayHidden: s.runwayHidden.includes(k) ? s.runwayHidden.filter((x) => x !== k) : [...s.runwayHidden, k] })),
+  toggleRunwayBench: (b) =>
+    set((s) => ({ runwayBenches: s.runwayBenches.includes(b) ? s.runwayBenches.filter((x) => x !== b) : [...s.runwayBenches, b] })),
+  setRunwayMinPace: (b) => set({ runwayMinPace: b }),
   setRunwayCutoff: (c) => set({ runwayCutoff: c }),
   setRunwayList: (l) => set({ runwayList: l }),
   setRunwayOperator: (o) => set((s) => (o === s.runwayOperator ? {} : {
@@ -474,7 +492,7 @@ export const useMapStore = create<MapState>((set, get) => ({
     }),
   setAccVintages: (v) => set({ accVintages: v }),
   setBasin: (b) =>
-    set((s) => ({ basin: b, runwayList: null, runwayDetail: null, runwayLoading: s.runwayOperator != null, runwayDsus: [], runwayGbOpen: false, highgrade: null, highgradeFilters: null, boxMeta: null, hgGunbarrelPad: null, hgGunbarrel: null, hgGunbarrelLoading: false, accWells: null, accSummary: null, accSummaryLoading: false, accTier: "all", accBench: [], accOperator: [], accWellApi10: null, accWell: null, accWellLoading: false, accSelection: null, accSelectionLoading: false, accMapView: "wells", accGrid: null, selection: null, aoi: null, deals: null, dealZoom: null, excludedFormations: [], formationFilter: [], excludedSticks: [], unitFilter: [], mapLegend: null, production: null, productionStale: false, wellOverlay: null, gunbarrel: null, workupStickId: null, workupPrevId: null, workup: null, workupCache: {}, workupLoading: false })),
+    set((s) => ({ basin: b, runwayBenches: [], runwayList: null, runwayDetail: null, runwayLoading: s.runwayOperator != null, runwayDsus: [], runwayGbOpen: false, highgrade: null, highgradeFilters: null, boxMeta: null, hgGunbarrelPad: null, hgGunbarrel: null, hgGunbarrelLoading: false, accWells: null, accSummary: null, accSummaryLoading: false, accTier: "all", accBench: [], accOperator: [], accWellApi10: null, accWell: null, accWellLoading: false, accSelection: null, accSelectionLoading: false, accMapView: "wells", accGrid: null, selection: null, aoi: null, deals: null, dealZoom: null, excludedFormations: [], formationFilter: [], excludedSticks: [], unitFilter: [], mapLegend: null, production: null, productionStale: false, wellOverlay: null, gunbarrel: null, workupStickId: null, workupPrevId: null, workup: null, workupCache: {}, workupLoading: false })),
   toggleOverlay: (k) =>
     set((s) => ({ overlays: { ...s.overlays, [k]: !s.overlays[k] } })),
   loadBasins: async () => {

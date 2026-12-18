@@ -45,8 +45,8 @@ export function App() {
         <>
           <div className="left-col">
             <RunwayPanel />
-            <RunwayLegend />
           </div>
+          <RunwayLegend />
           <RunwaySummary />
           <RunwayGunbarrelWindow />
         </>

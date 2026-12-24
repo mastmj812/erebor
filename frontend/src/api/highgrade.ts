@@ -133,6 +133,8 @@ export const proxFactorShown = (f: number | null | undefined): f is number => f 
 export interface BoxProximity {
   method: string | null; decisions: string | null; table_ref: string | null;
   label: "validated_with_exception" | null; // null on a D150 run (its basis is not D113's)
+  level_applied?: boolean;                  // false on a refresh run: the distance factor without the basin level
+  gas_exponent?: number | null;             // refresh run: gas carries the oil factor ^ this (0 / null = none)
   verdict_as_written: string | null; accepted_as: string | null; confirmation: string | null; prereg_commit: string | null;
   survivorship: string | null;
   counts: Record<string, number>;
@@ -174,6 +176,20 @@ export interface BoxTierLine {
   label: string; scope: string; stream: string; horizon: number; packages: number;
   bias: number; range_95: [number, number] | null;
 }
+// The bench calibration of a refresh run (engineering_db box/refresh26.py, sql/83): the one flat factor every month of the
+// stream carries, what it was measured on, and the PAIRED F(k) it must be quoted with (published, never applied).
+export interface BoxCalibrationRow {
+  bench: string; stream: string; factor: number | null; wells_12: number | null; wells_24: number | null;
+  ratio_12: number | null; ratio_12_low: number | null; ratio_12_high: number | null; held_from_month: number | null;
+  fk12_pair: number | null; fk24_pair: number | null;
+}
+// The method of a refresh run (backend box.refresh_block); null / absent on every earlier run.
+export interface BoxRefresh {
+  name: string | null; statement: string; decided: string | null; pair: string | null;
+  gas_proximity_exponent: number | null; location_set_id: number | null;
+  density?: { sticks_dropped?: number; rows_given_way?: number; version?: string } | null;
+  calibration: BoxCalibrationRow[];
+}
 // One coverage group of the record run (D103 by_bench): WCA, BS2_S, WCXY_WCA1, or a step-15 bench.
 export interface BoxGroup {
   group: string; label: string; formations: string[]; spec: string; radius_basis: string;
@@ -182,7 +198,8 @@ export interface BoxGroup {
   radius_ranges: BoxRadiusRange[];
   calendar_factor: Record<string, Record<string, number>>;
   // evidence tier (D105); absent on a pre-step-15 backend = validated
-  tier?: "validated" | "provisional";
+  tier?: "validated" | "provisional" | "calibrated";   // calibrated = a refresh run: the tier is retired
+  calibration?: BoxCalibrationRow[]; // the group's benches on a refresh run ([] otherwise)
   tier_label?: string | null;        // why the group is provisional
   holdout?: string | null;           // the one-time D99 result, or "none (D105 …)"
   holdout_failed?: boolean;          // show the holdout line beside the pooled one, never the pooled alone
@@ -231,6 +248,7 @@ export interface BoxMeta {
   radius_ranges: BoxRadiusRange[];
   calendar_factor: Record<string, Record<string, number>>;
   groups?: BoxGroup[];
+  refresh?: BoxRefresh | null;
   proximity?: BoxProximity | null;
   decks: BoxDeck[];
   intel_report_versions: string[];
@@ -251,7 +269,7 @@ export interface BoxPadLocation {
   planned_spacing_ft: number | null; spacing_source: string | null;
   search_mode: string | null; radius_mi: number | null; radius_class: string | null;
   n_analogs: number | null; flags: string[] | null;
-  oil_eur: number | null; oil_eur_raw: number | null; oil_haircut: number | null;
+  oil_eur: number | null; oil_eur_raw: number | null; oil_haircut: number | null; oil_calibration?: number | null;
   oil_eur_per_kft: number | null; oil_cum12: number | null; oil_cum24: number | null;
   gas_eur: number | null; gas_eur_per_kft: number | null;
   oil_di_nominal: number | null; oil_di_eff_1yr: number | null; oil_b: number | null;
@@ -297,6 +315,7 @@ export interface BoxPad {
   calendar_factor: Record<string, Record<string, number>>;
   groups?: BoxGroup[];
   tier_counts?: { validated: number; provisional: number };
+  refresh?: BoxRefresh | null;
   proximity?: BoxProximity | null;
   parents?: BoxPadParent[];
 }

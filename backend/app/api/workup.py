@@ -49,13 +49,14 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.api.box import (
-    PROX_OUTCOME_TEXT,
+    prox_outcome_text,
     SERIES_STREAMS,
     band,
     config_line,
     group_blocks,
     group_of,
     months_between,
+    refresh_block,
     run_groups,
     water_fields,
 )
@@ -81,15 +82,18 @@ _UNDER_COUNT = re.compile(r"under_count:\s*(\d+)\s*<\s*min_wells\s*(\d+)")
 # ---------------------------------------------------------------------------
 def build_chain(s: dict[str, Any], lateral_ft: float | None) -> dict[str, Any] | None:
     """One stream's EUR as the product it is stored as. `s` = its box.pud_forecast_stream
-    row (eur_raw, eur_haircut, prox_factor, lateral_mult, eur, eur_per_kft). None when
-    the stream carries no EUR. `check` = the product reproduces the stored EUR (< 0.1 %)."""
+    row (eur_raw, eur_haircut, prox_factor, calibration, lateral_mult, eur, eur_per_kft). None
+    when the stream carries no EUR. `calibration` = the bench calibration of a refresh run
+    (engineering_db sql/83; 1.0 on earlier runs and before the column exists). `check` = the
+    product reproduces the stored EUR (< 0.1 %)."""
     if s.get("eur") is None or s.get("eur_raw") is None or not s.get("lateral_mult"):
         return None
     mult = float(s["lateral_mult"])
     haircut = float(s["eur_haircut"] if s.get("eur_haircut") is not None else 1.0)
     prox = float(s["prox_factor"] if s.get("prox_factor") is not None else 1.0)
+    cal = float(s["calibration"] if s.get("calibration") is not None else 1.0)
     cohort_per_kft = float(s["eur_raw"]) / mult
-    product = cohort_per_kft * mult * haircut * prox
+    product = cohort_per_kft * mult * haircut * prox * cal
     linear = lateral_ft / 1000.0 if lateral_ft else None
     eur = float(s["eur"])
     return {
@@ -99,6 +103,7 @@ def build_chain(s: dict[str, Any], lateral_ft: float | None) -> dict[str, Any] |
         "cui_cross": linear is not None and abs(mult - linear) > 0.01,
         "haircut": haircut,
         "prox_factor": prox,
+        "calibration": cal,
         "eur": eur,
         "eur_per_ft": (eur / lateral_ft) if lateral_ft else None,
         "check": abs(product / eur - 1.0) < 1e-3 if eur else product == 0,
@@ -204,8 +209,9 @@ WHERE w.basin = :basin AND w.stick_id = :sid AND w.category <> 'PDP'
 """
 
 _STREAMS_SQL = """
-SELECT stream, params, lateral_mult, eur_haircut, eur_raw, eur, eur_per_kft, cum12, cum24, tier, prox_factor
-FROM box.pud_forecast_stream WHERE run_id = :r AND location_id = :loc
+SELECT stream, params, lateral_mult, eur_haircut, eur_raw, eur, eur_per_kft, cum12, cum24, tier, prox_factor,
+       (to_jsonb(s) ->> 'calibration')::float8 AS calibration  -- NULL until engineering_db sql/83 adds the column
+FROM box.pud_forecast_stream s WHERE run_id = :r AND location_id = :loc
 """
 
 _MONTHS_SQL = """
@@ -291,7 +297,7 @@ def location(
         "run": {k: run[k] for k in ("run_id", "report_version", "data_through", "created_at")},
         "location": loc, "streams": {}, "chain": {}, "chart": None,
         "analogs": [], "nearby_pdp": [], "neighbours": [], "notes": [],
-        "proximity": None, "group": None, "water": None,
+        "proximity": None, "group": None, "water": None, "refresh": refresh_block(run),
         "geo": {"type": "FeatureCollection", "features": [f for f in [_feature(row["geom"], role="location")] if f]},
     }
     if loc["group"]:
@@ -307,7 +313,7 @@ def location(
             FROM box.pud_proximity_parent pp LEFT JOIN curated.wells w ON w.api10 = pp.api10
             WHERE pp.run_id = :r AND pp.location_id = :loc ORDER BY pp.dh_ft
         """), {"r": r, "loc": row["location_id"]}).mappings()]
-        out["proximity"] = {"outcome": prox["outcome"], "outcome_text": PROX_OUTCOME_TEXT.get(prox["outcome"], prox["outcome"]),
+        out["proximity"] = {"outcome": prox["outcome"], "outcome_text": prox_outcome_text(prox["outcome"], run),
                             "factor": prox["factor"], "label": prox["label"], "config_class": prox["config_class"],
                             "config_line": config_line(prox, parents), "parents": parents}
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import {
-  COVERAGE_LABELS, PROX_OUTCOME_GROUP, fetchBoxPad, isForecastClass, proxFactorShown, type BoxChart, type BoxGroup, type BoxPad,
+  COVERAGE_LABELS, PROX_OUTCOME_GROUP, fetchBoxPad, isForecastClass, proxFactorShown, type BoxCalibrationRow, type BoxChart, type BoxGroup, type BoxPad,
   type BoxPadLocation, type BoxPadParent, type BoxProximity, type BoxTierLine,
 } from "../api/highgrade";
 
@@ -53,7 +53,15 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
   const cut = groups.filter((g) => (g.haircut_streams ?? []).length > 0)
     .map((g) => `${g.formations.join(" / ")} ${(g.haircut_streams ?? []).join(" + ")}`);
   const smooth = d92 ? ", applied to the rate as a smooth curve fitted to them per location — D92" : "";
-  const method = sel ? (
+  const refresh = data.refresh ?? null;
+  const method = refresh ? (
+    <>
+      {" "}(same bench, then distance; Cui &amp; Cross-translated from the analogs&rsquo; laterals to the location&rsquo;s), then the
+      proximity factor and <strong>one calibration per bench</strong>, measured on the bench&rsquo;s recent wells. No walk-forward
+      haircut and no validated / provisional tier on this run: where a column or badge below still says &ldquo;covered&rdquo;, read
+      &ldquo;forecast, calibrated&rdquo;
+    </>
+  ) : sel ? (
     <>
       {" "}({sel.decision} selection: same bench, then distance; at each ring the count gives way (≥ 5 wells), then standalone
       wells are admitted; measured spacing, D119), Cui &amp; Cross-translated from the analogs&rsquo; laterals (5,000–15,000 ft)
@@ -79,7 +87,7 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
       <div className="count" style={{ margin: 0 }}>
         BOX run {r.run_id} · spec {groups.map((g) => g.spec).filter((v, i, a) => a.indexOf(v) === i).join(" + ")} · code {r.code_sha.slice(0, 7)} · boxfit {r.engine_sha?.slice(0, 7)} ·
         deal-intake config v{r.dealintake_config} · Novi {r.report_version} · production through {r.data_through} ·
-        {" "}{nVal} covered (validated){nProv > 0 ? ` · ${nProv} covered PROVISIONAL (D105)` : ""} of {data.locations.length} locations ·
+        {" "}{refresh ? `${nVal} forecast (calibrated)` : `${nVal} covered (validated)${nProv > 0 ? ` · ${nProv} covered PROVISIONAL (D105)` : ""}`} of {data.locations.length} locations ·
         {" "}{data.analogs.length} named analogs
       </div>
 
@@ -235,7 +243,7 @@ function LocationsTable({ rows }: { rows: BoxPadLocation[] }) {
       <thead>
         <tr>
           <th>stick</th><th>bench</th><th>BOX coverage</th><th>lateral ft</th><th>spacing ft</th><th>analogs · radius</th>
-          <th>BOX oil EUR bbl</th><th>EUR haircut</th><th>PDP prox ×</th><th>BOX oil /kft</th><th>Novi oil /kft</th><th>BOX ÷ Novi</th><th>oil cum-12</th>
+          <th>BOX oil EUR bbl</th><th>EUR haircut · calibration</th><th>PDP prox ×</th><th>BOX oil /kft</th><th>Novi oil /kft</th><th>BOX ÷ Novi</th><th>oil cum-12</th>
           <th>oil Di nom (1-yr eff) · b</th><th>BOX gas EUR mcf</th>
           <th>BOX water EUR bbl</th><th>water /kft</th><th>WOR cum-12</th><th>water tier · analogs · reach</th><th>flags</th>
         </tr>
@@ -255,7 +263,7 @@ function LocationsTable({ rows }: { rows: BoxPadLocation[] }) {
               <td>{cov ? `${n0(l.planned_spacing_ft)}${l.spacing_source === "default_880" ? " (default)" : ""}` : ""}</td>
               <td>{cov || l.n_analogs != null ? `${l.n_analogs ?? "—"} · ${l.radius_mi?.toFixed(1) ?? "—"} mi${l.search_mode === "strike" ? " strike" : ""}` : ""}</td>
               <td>{cov ? n0(l.oil_eur) : "not covered"}</td>
-              <td>{cov && l.oil_haircut != null ? `×${l.oil_haircut.toFixed(3)}` : ""}</td>
+              <td>{cov && l.oil_haircut != null ? `×${l.oil_haircut.toFixed(3)}${l.oil_calibration != null && l.oil_calibration !== 1 ? ` · ×${l.oil_calibration.toFixed(3)}` : ""}` : ""}</td>
               <td title={l.prox_outcome_text ?? undefined}>{proxCell(l)}</td>
               <td>{cov ? n0(l.oil_eur_per_kft) : ""}</td>
               <td>{n0(l.novi_oil_eur_per_kft)}</td>
@@ -398,7 +406,9 @@ export function BoxProximityNote({ p, compact = false }: { p: BoxProximity; comp
             </>
           ) : (
             <>
-              Run-wide (oil × level × distance factor on every forecast location, often above 1): {n("factor_multi_parent")} multi
+              Run-wide ({p.level_applied === false
+                ? `oil × distance factor, no level${p.gas_exponent ? `; gas × that factor ^ ${p.gas_exponent}` : ""}`
+                : "oil × level × distance factor on every forecast location, often above 1"}): {n("factor_multi_parent")} multi
               parent · {n("factor_single_parent")} single parent · {n("level_unexposed")} unexposed
               {nNoPrec > 0 ? ` · ${nNoPrec.toLocaleString()} no forecast` : ""}.
             </>
@@ -467,6 +477,18 @@ function Chart({ chart, label = "BOX forecast vs analog actuals" }: { chart: Box
 // D59 condition 3 for one coverage group: measured bias, the haircut (D62 target + D92 realised), the held-out bias,
 // and for the step-9c groups D100's disclosed bias (= tuning bias) with its frozen D99 interval; then the D69 range.
 function GroupDisclosure({ g, multi }: { g: BoxGroup; multi: boolean }) {
+  if (g.tier === "calibrated") {  // a refresh run: no haircut table; the bench calibration is the disclosure
+    return (
+      <>
+        <h4>Bench calibration{multi ? ` — ${g.formations.join(" / ")}` : ""}</h4>
+        <CalibrationTable rows={g.calibration ?? []} />
+        <div className="count" style={{ margin: "2px 0 0" }}>
+          Calibration = recent wells&rsquo; actual ÷ (cohort × lateral × F(k) × proximity), one flat multiplier on every month. It was measured
+          against forecasts carrying the paired F(k), so quote the two together. Volumes are uptime-free.
+        </div>
+      </>
+    );
+  }
   const d92 = g.haircut_method.method != null && !g.haircut_method.method.startsWith("none");
   const has9c = g.disclosure.some((d) => d.disclosed_bias != null);
   const prov = g.tier === "provisional";
@@ -591,5 +613,32 @@ function ProvisionalDisclosure({ g }: { g: BoxGroup }) {
         {fail ? " This bench FAILED its one-time holdout: quote the holdout figure with the pooled one, never the pooled figure alone." : ""}
       </div>
     </div>
+  );
+}
+
+// The bench calibration of a refresh run: the factor on every month, what it was measured on, and the paired F(k).
+// `compact` (the narrow Highgrade panel): factor, wells at 12 months and the paired F(k) at 24 only.
+export function CalibrationTable({ rows, compact = false }: { rows: BoxCalibrationRow[]; compact?: boolean }) {
+  if (!rows.length) return null;
+  const f3 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(3));
+  return (
+    <table className={compact ? "hg-box-tbl" : "box-tbl"}>
+      <thead>{compact
+        ? <tr><th>bench</th><th></th><th>calib. ×</th><th>wells</th><th>F(k) 24</th></tr>
+        : <tr><th>bench</th><th>stream</th><th>calibration ×</th><th>recent wells (12 · 24 mo)</th><th>12-mo actual ÷ forecast (P5–P95)</th>
+            <th>paired F(k) 12 · 24 (published, not applied)</th></tr>}</thead>
+      <tbody>
+        {rows.map((c) => (compact ? (
+          <tr key={`${c.bench}${c.stream}`}>
+            <td>{c.bench}</td><td>{c.stream}</td><td>×{f3(c.factor)}</td><td>{c.wells_12 ?? "—"}</td><td>{f3(c.fk24_pair)}</td>
+          </tr>
+        ) : (
+          <tr key={`${c.bench}${c.stream}`}>
+            <td>{c.bench}</td><td>{c.stream}</td><td>×{f3(c.factor)}</td><td>{c.wells_12 ?? "—"} · {c.wells_24 ?? "—"}</td>
+            <td>{f3(c.ratio_12)} ({f3(c.ratio_12_low)}–{f3(c.ratio_12_high)})</td><td>{f3(c.fk12_pair)} · {f3(c.fk24_pair)}</td>
+          </tr>
+        )))}
+      </tbody>
+    </table>
   );
 }

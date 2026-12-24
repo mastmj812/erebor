@@ -88,7 +88,7 @@ export function WorkupView() {
           {L.tvd ? ` · landing TVD ${n0(L.tvd)} ft` : ""}{L.recon_status ? ` · nightly: ${L.recon_status}` : ""} · BOX run {wk.run.run_id} (production through {wk.run.data_through})
         </span>
         {L.tier === "provisional" && <span className="box-prov-badge">PROVISIONAL</span>}
-        {L.tier === "validated" && <span className="wk-valid">validated</span>}
+        {L.tier === "validated" && <span className="wk-valid">{wk.refresh ? "calibrated" : "validated"}</span>}
         <div className="wk-actions">
           <label><input type="checkbox" checked={onMap} onChange={() => st.getState().setWorkupOnMap(!onMap)} /> cohort on map</label>
           <button className="link" onClick={() => { st.getState().setWorkupOnMap(true); st.getState().zoomToWorkup(); }}>zoom to cohort</button>
@@ -195,8 +195,9 @@ export function WorkupView() {
 
       {wk.group && (
         <>
-          <h4>Bench group {wk.group.group}: {wk.group.tier === "provisional" ? "PROVISIONAL" : "validated"}</h4>
-          <div className="count">
+          <h4>Bench group {wk.group.group}: {wk.group.tier === "provisional" ? "PROVISIONAL" : wk.group.tier === "calibrated" ? "calibrated on its recent wells" : "validated"}</h4>
+          {wk.group.tier === "calibrated" && <div className="count">{wk.refresh?.statement}</div>}
+          <div className="count" style={wk.group.tier === "calibrated" ? { display: "none" } : undefined}>
             {wk.group.label}. Haircut: {wk.group.haircut_method?.method ?? "D62 linear cumulative factor"}
             {wk.group.haircut_method?.stream_method?.gas?.startsWith("none") ? "; gas none (D122)" : ""}
             {wk.group.haircut_method?.eur_factor ? ` (median EUR factor oil ${n3(wk.group.haircut_method.eur_factor.oil)}, gas ${n3(wk.group.haircut_method.eur_factor.gas)})` : ""}.
@@ -205,6 +206,7 @@ export function WorkupView() {
           </div>
         </>
       )}
+      {!wk.group && wk.refresh && <div className="count">Method of this run: {wk.refresh.statement}</div>}
       {(L.flags ?? []).length > 0 && (
         <>
           <h4>The run&rsquo;s flags on this location</h4>
@@ -225,15 +227,17 @@ export function WorkupView() {
   );
 }
 
-// EUR = cohort P50 per 1,000 ft × lateral multiplier × haircut × proximity — the stored number, reproduced.
+// EUR = cohort P50 per 1,000 ft × lateral multiplier × haircut × proximity (× bench calibration on a refresh run) — the stored
+// number, reproduced.
 function Chain({ wk }: { wk: LocationWorkup }) {
+  const cal = !!wk.refresh;
   return (
     <>
       <h4>How the EUR is built</h4>
       <table className="box-tbl">
         <thead><tr>
           <th>Stream</th><th className="num" title="analog cohort P50 EUR per 1,000 ft, before haircut and proximity">Cohort P50 /kft</th>
-          <th className="num">× lateral mult</th><th className="num">× haircut</th><th className="num">× proximity</th>
+          <th className="num">× lateral mult</th><th className="num">× haircut</th><th className="num">× proximity</th>{cal && <th className="num" title="one calibration per bench, measured on its recent wells">× calibration</th>}
           <th className="num">= EUR</th><th className="num">per ft</th>
         </tr></thead>
         <tbody>
@@ -247,7 +251,7 @@ function Chain({ wk }: { wk: LocationWorkup }) {
                 <td className="num" title={c.cui_cross ? `Cui & Cross${wk.group?.selection ? " translation from the analogs' laterals (D121)" : " below 7,500 ft (D50)"}; linear would be ${n2(c.linear_mult)}` : "≈ lateral / 1,000"}>
                   {n2(c.lateral_mult)}{c.cui_cross ? " (Cui & Cross)" : ""}
                 </td>
-                <td className="num">{n3(c.haircut)}</td><td className="num">{n3(c.prox_factor)}</td>
+                <td className="num">{n3(c.haircut)}</td><td className="num">{n3(c.prox_factor)}</td>{cal && <td className="num">{n3(c.calibration ?? 1)}</td>}
                 <td className="num">{n0(c.eur)} {UNIT[s]}{c.check ? "" : " ⚠"}</td>
                 <td className="num">{n1(c.eur_per_ft)} {UNIT[s]}/ft</td>
               </tr>

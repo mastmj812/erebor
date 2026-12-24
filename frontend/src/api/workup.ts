@@ -3,7 +3,7 @@
 // chain, the type curve against its named analogs, the cohort's flags, and the context the
 // cohort does not show (nearby same-bench producers NOT used, same-bench BOX neighbours).
 
-import type { BoxGroup } from "./highgrade";
+import type { BoxGroup, BoxRefresh } from "./highgrade";
 
 export type WorkupStream = "oil" | "gas" | "water";
 
@@ -14,6 +14,7 @@ export interface WorkupChain {
   cui_cross: boolean;
   haircut: number;            // walk-forward EUR factor (1.0 = none)
   prox_factor: number;        // proximity oil factor: D113 table (1.0 = as-is) or D150 level × F (often > 1)
+  calibration?: number;       // bench calibration of a refresh run (1.0 on earlier runs)
   eur: number;
   eur_per_ft: number | null;
   check: boolean;             // the product reproduces the stored EUR (< 0.1 %)
@@ -46,6 +47,7 @@ export interface WorkupBand { p10: (number | null)[]; p50: (number | null)[]; p9
 
 export interface LocationWorkup {
   run: { run_id: number; report_version: string; data_through: string };
+  refresh?: BoxRefresh | null; // the refresh method of the record run; null on earlier runs
   location: {
     stick_id: number; unique_id: string; formation_blueox: string | null; operator: string | null; ll_ft: number | null;
     tvd: number | null; pad_name: string | null; pad_id?: number | null;

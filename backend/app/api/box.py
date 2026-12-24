@@ -153,7 +153,9 @@ def disclosure_rows(run: dict[str, Any]) -> list[dict[str, Any]]:
     Step-9c groups (BS2_S, WCXY) also carry D100's `disclosed_bias` (= the record
     variant's tuning bias, D99-pooled where 9b judged the cell), its frozen D99 interval
     and the record variant; their held-out bias is the one-time 9b score."""
-    hb = run["disclosure"]["hindcast_bias"]
+    hb = run["disclosure"].get("hindcast_bias")
+    if not hb:  # a refresh run (engineering_db sql/83): no haircut and no hindcast-bias table; see refresh_block
+        return []
     out = []
     for s in STREAMS:
         for k in HORIZONS:
@@ -217,7 +219,7 @@ def radius_ranges(run: dict[str, Any], classes: set[str] | None = None) -> list[
     """D69: measured package range (80 % of packages) per analog-radius class — held-out
     packages for WCA, tuning packages for the step-9c groups (the group's `radius_basis`)."""
     out = []
-    for key, v in run["disclosure"]["radius_ranges"].items():
+    for key, v in (run["disclosure"].get("radius_ranges") or {}).items():
         rc, hz = key.split("|")
         if classes is None or rc in classes:
             out.append({"radius_class": rc, "horizon": hz, "low": v["p90_low"], "high": v["p10_high"],
@@ -234,7 +236,52 @@ def calendar_factor_points(run: dict[str, Any]) -> dict[str, dict[str, float]]:
     return out
 
 
-def tier_block(disc: dict[str, Any]) -> dict[str, Any]:
+REFRESH_STATEMENT = ("forecast = analog cohort P50 per 1,000 ft x lateral x proximity x one calibration per bench. No walk-forward "
+                     "haircut, no proximity level and no validated / provisional tier: every forecast bench is calibrated on its "
+                     "recent wells. Uptime-free volumes; F(k) published, never applied.")
+
+
+def is_refresh(run: dict[str, Any]) -> bool:
+    """A run of the December 2026 refresh method (engineering_db box/refresh26.py, sql/83): its disclosure carries the
+    calibration block in place of hindcast_bias / radius_ranges."""
+    return "calibration_26" in (run.get("disclosure") or {})
+
+
+def calibration_rows(run: dict[str, Any], formations: list[str] | tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """The run's bench calibration, one row per bench x stream: the factor every month carries, what it was measured on
+    (wells at 12 / 24 months, the 12-month ratio with its P5-P95) and the PAIRED F(k) it must be quoted with."""
+    cal = (run.get("disclosure") or {}).get("calibration_26") or {}
+    pair = ((run.get("disclosure") or {}).get("calendar_factor_paired_26") or {}).get("by_bench") or {}
+    out = []
+    for bench, by in sorted((cal.get("factors") or {}).items()):
+        if formations is not None and bench not in formations:
+            continue
+        for stream in STREAMS:
+            f = by.get(stream)
+            if not f:
+                continue
+            pk = (pair.get(bench) or {}).get(stream) or {}
+            rng = f.get("ratio_12_p5_p95") or [None, None]
+            out.append({"bench": bench, "stream": stream, "factor": f.get("factor"), "wells_12": f.get("wells_12"),
+                        "wells_24": f.get("wells_24"), "ratio_12": f.get("ratio_12"), "ratio_12_low": rng[0], "ratio_12_high": rng[1],
+                        "held_from_month": f.get("held_from_month"),
+                        "fk12_pair": pk.get("Fk12_pair"), "fk24_pair": pk.get("Fk24_pair")})
+    return out
+
+
+def refresh_block(run: dict[str, Any]) -> dict[str, Any] | None:
+    """The method of a refresh run, or None on every earlier run. Display only: read from forecast_run.disclosure."""
+    if not is_refresh(run):
+        return None
+    d = run["disclosure"]
+    cal, st = d.get("calibration_26") or {}, d.get("store_26") or {}
+    return {"name": cal.get("name"), "statement": REFRESH_STATEMENT, "decided": cal.get("decided"),
+            "rule": cal.get("rule"), "pair": cal.get("pair"), "gas_proximity_exponent": cal.get("gas_proximity_exponent"),
+            "location_set_id": st.get("location_set_id"), "density": st.get("density"), "status": st.get("status"),
+            "calibration": calibration_rows(run)}
+
+
+def tier_block(disc: dict[str, Any], calibrated: bool = False) -> dict[str, Any]:
     """A group's evidence tier (D105). Validated groups (WCA, BS2_S, WCXY: no `tier` key;
     step-15 WCB_1 / WCC: tier "validated") keep the 9c shape. Provisional groups also
     carry the step-15 statement: `tier_label` (why provisional), `holdout` (the one-time
@@ -243,7 +290,7 @@ def tier_block(disc: dict[str, Any]) -> dict[str, Any]:
     negative = forecast HIGH) and the latest-vintage sentence. A `holdout_failed` group
     shows its holdout line beside the pooled one, never the pooled figure alone."""
     holdout = disc.get("holdout")
-    return {"tier": disc.get("tier") or "validated",
+    return {"tier": "calibrated" if calibrated else disc.get("tier") or "validated",
             "tier_label": disc.get("label"),
             "holdout": holdout,
             "holdout_failed": str(holdout or "").upper().startswith("FAIL"),
@@ -272,7 +319,8 @@ def group_blocks(run: dict[str, Any], groups: list[str] | set[str], classes: set
                                                         "box_v2_wf oil package errors, held-out packages (D69)"),
                     "disclosure": disclosure_rows(v), "haircut_method": hm,
                     "radius_ranges": radius_ranges(v, classes), "calendar_factor": calendar_factor_points(v),
-                    **tier_block(v["disclosure"]),
+                    **tier_block(v["disclosure"], is_refresh(run)),
+                    "calibration": calibration_rows(run, GROUP_FORMATIONS.get(g, (g,))),
                     "water": water_block(run, g)})
     return out
 
@@ -296,6 +344,8 @@ def proximity_block(run: dict[str, Any]) -> dict[str, Any] | None:
         "method": p.get("method"),
         "decisions": p.get("decisions"),
         "table_ref": p.get("table_ref"),
+        # a refresh run applies the distance factor WITHOUT the basin level, and on gas where its exponent is not 0
+        "level_applied": not is_refresh(run), "gas_exponent": p.get("gas_exponent"),
         "label": "validated_with_exception" if v else None,
         "verdict_as_written": v.get("verdict_as_written"),
         "accepted_as": v.get("accepted_as"),
@@ -323,6 +373,23 @@ PROX_OUTCOME_TEXT: dict[str, str] = {
     "no_forecast_pattern": "no forecast: neighbour-pattern precedent missing (21a)",
     "no_forecast_spacing": "no forecast: within 400 ft of a same-bench producer (21a)",
 }
+
+# The same outcomes on a refresh run (engineering_db box/refresh26.py): the distance factor without the basin level.
+PROX_OUTCOME_TEXT_REFRESH: dict[str, str] = {
+    "level_unexposed": "no producing parent near: proximity factor 1.0",
+    "factor_single_parent": "oil × distance factor, single parent (no level)",
+    "factor_multi_parent": "oil × distance factor, multi parent (no level)",
+}
+
+
+def prox_outcome_text(outcome: str | None, run: dict[str, Any]) -> str | None:
+    """The outcome in words, for the run's own method."""
+    if outcome is None:
+        return None
+    if is_refresh(run) and outcome in PROX_OUTCOME_TEXT_REFRESH:
+        return PROX_OUTCOME_TEXT_REFRESH[outcome]
+    return PROX_OUTCOME_TEXT.get(outcome, outcome)
+
 
 D150_FACTOR_OUTCOMES = frozenset({"level_unexposed", "factor_single_parent", "factor_multi_parent"})
 
@@ -413,6 +480,7 @@ def meta(basin: str = _BASIN, session: Session = Depends(get_session)) -> dict:
         "radius_ranges": radius_ranges(run),
         "calendar_factor": calendar_factor_points(run),
         "groups": group_blocks(run, run_groups(run)),
+        "refresh": refresh_block(run),
         "proximity": proximity_block(run),
         "decks": [{**d, "built_at": d["built_at"].isoformat() if d["built_at"] else None,
                    "pushed_at": d["pushed_at"].isoformat() if d["pushed_at"] else None} for d in decks],
@@ -639,6 +707,7 @@ def pad(basin: str = _BASIN, pad_key: str = Query(...), session: Session = Depen
                    bp.location_id, bp.lateral_ft, bp.completed_lateral_ft, bp.planned_spacing_ft,
                    bp.spacing_source, bp.search_mode, bp.radius_mi, bp.radius_class, bp.n_analogs, bp.flags,
                    bso.eur AS oil_eur, bso.eur_raw AS oil_eur_raw, bso.eur_haircut AS oil_haircut,
+                   (to_jsonb(bso) ->> 'calibration')::float8 AS oil_calibration,
                    bso.eur_per_kft AS oil_eur_per_kft, bso.cum12 AS oil_cum12, bso.cum24 AS oil_cum24,
                    bso.params AS oil_params, bso.prox_factor AS oil_prox_factor,
                    bsg.eur AS gas_eur, bsg.eur_per_kft AS gas_eur_per_kft, bsg.params AS gas_params,
@@ -689,6 +758,7 @@ def pad(basin: str = _BASIN, pad_key: str = Query(...), session: Session = Depen
         "groups": group_blocks(run, {d["group"] for d in covered if d["group"]},
                                {d["radius_class"] for d in covered if d["radius_class"]}),
         "proximity": proximity_block(run),
+        "refresh": refresh_block(run),
         "parents": [],
     }
 
@@ -716,7 +786,7 @@ def pad(basin: str = _BASIN, pad_key: str = Query(...), session: Session = Depen
             prox = {k.removeprefix("prox_"): d[k] for k in d if k.startswith("prox_")}
             prox["n_parents_total"] = prox.pop("n_parents")
             d["prox_config_line"] = config_line(prox, mine)
-            d["prox_outcome_text"] = PROX_OUTCOME_TEXT.get(d["prox_outcome"], d["prox_outcome"])
+            d["prox_outcome_text"] = prox_outcome_text(d["prox_outcome"], run)
         out["parents"] = [{**pr, "stick_id": stick_of[pr["location_id"]]} for pr in prows]
     for d in locations:
         d.setdefault("prox_config_line", None)

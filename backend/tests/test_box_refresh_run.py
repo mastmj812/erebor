@@ -58,3 +58,11 @@ def test_the_eur_chain_carries_the_calibration():
     assert c["calibration"] == 0.95 and c["check"]
     assert build_chain({**s, "calibration": None, "eur": 400000.0}, 10000.0)["check"]          # before sql/83: no column, factor 1
     assert not build_chain({**s, "calibration": None}, 10000.0)["check"]
+
+
+def test_the_novi_vintage_banner_is_for_runs_on_novi_sticks_only():
+    novi = {"report_version": "2026Q3", "disclosure": {"proximity": {}}}
+    assert box.stale_vintage(novi, ["2026Q4"]) and not box.stale_vintage(novi, ["2026Q3", "2026Q4"])
+    step23_on_box_sticks = {"report_version": "2026Q3", "disclosure": {"proximity": {"box_sticks": {}}}}
+    assert not box.stale_vintage(step23_on_box_sticks, ["2026Q4"])
+    assert not box.stale_vintage({**RUN, "report_version": "2026Q3"}, ["2026Q4"])      # a refresh run is on BOX sticks

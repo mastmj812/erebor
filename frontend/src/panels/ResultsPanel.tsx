@@ -6,12 +6,13 @@ import {
   TIER_OF_COVERAGE,
   deckLabel,
   econMetricInfo,
+  tierSplit,
   type EconMetric,
 } from "../api/boxMap";
 import { selectByPolygon } from "../api/select";
 import { colorForBlueox } from "../map/formations";
 import { activeRanges, stickPasses } from "../map/screen";
-import { useMapStore, type SelectionStick } from "../store";
+import { selectBoxCalibrated, useMapStore, type SelectionStick } from "../store";
 
 // AOI rollup on the BOX record run (overhaul step 4). Per bench: forecast-carrying
 // locations (validated / PROVISIONAL), EUR totals, lateral-weighted EUR per ft, and
@@ -53,6 +54,7 @@ export function ResultsPanel() {
   const mapDeck = useMapStore((s) => s.mapDeck);
   const setMapDeck = useMapStore((s) => s.setMapDeck);
   const boxMeta = useMapStore((s) => s.boxMeta);
+  const calibrated = useMapStore(selectBoxCalibrated);
   const replaceSelectionData = useMapStore((s) => s.replaceSelectionData);
 
   // The selection carries econ for ONE deck; a deck change re-fetches the same AOI (culls kept).
@@ -120,7 +122,7 @@ export function ResultsPanel() {
     <div className="panel results">
       <h3>Selection ({sel.rule}) · BOX run {sel.box_run.run_id}</h3>
       <div className="count">
-        {fmt(tot.n)} BOX forecast locations ({fmt(tot.nV)} validated · {fmt(tot.nP)} PROVISIONAL) · {fmt(pdp)} PDP
+        {fmt(tot.n)} BOX forecast locations{tierSplit(tot.nV, tot.nP, calibrated, (n) => fmt(n))} · {fmt(pdp)} PDP
         {filtered > 0 ? ` · ${fmt(filtered)} filtered (bench / tier / proximity${activeRanges(mapRanges).length ? " / ranges" : ""})` : ""}
         {sel.truncated ? " · capped 20k" : ""}
       </div>
@@ -163,7 +165,7 @@ export function ResultsPanel() {
                   <span className="swatch" style={{ background: colorForBlueox(basin, r.bench), width: 8, height: 8, marginRight: 4 }} />
                   {r.bench}{r.nP > 0 && r.nV === 0 ? <span className="prov-mark" title="PROVISIONAL tier (D105)"> P</span> : null}
                 </td>
-                <td className="num" title={`${r.nV} validated · ${r.nP} provisional`}>{fmt(r.n)}</td>
+                <td className="num" title={calibrated ? `${r.n} forecast locations` : `${r.nV} validated · ${r.nP} provisional`}>{fmt(r.n)}</td>
                 <td className="num">{fmt(r.oil / 1e6, 2)}</td>
                 <td className="num">{perFt(r.oilForFt, r.latKft)}</td>
                 <td className="num">{fmt(r.gas / 1e6, 2)}</td>
@@ -183,8 +185,9 @@ export function ResultsPanel() {
         </tbody>
       </table>
       <div className="count">
-        Water {fmt(tot.water / 1e6, 2)} MMbbl. P = PROVISIONAL bench (D105). EUR = raw 50-yr technical integral incl. the
-        bench haircut and the proximity oil factor (D113 / D150); per-ft is lateral-weighted.
+        Water {fmt(tot.water / 1e6, 2)} MMbbl. {calibrated
+          ? "EUR = raw 50-yr technical integral incl. the proximity factor and the bench calibration"
+          : "P = PROVISIONAL bench (D105). EUR = raw 50-yr technical integral incl. the bench haircut and the proximity oil factor (D113 / D150)"}; per-ft is lateral-weighted.
       </div>
 
       <h3 style={{ marginTop: 8 }}>Econ (Steven, display only)</h3>

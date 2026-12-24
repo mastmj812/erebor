@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { MAP_COVERAGE_LABELS } from "../api/boxMap";
+import { MAP_COVERAGE_LABELS, forecastWord } from "../api/boxMap";
 import { proxFactorShown } from "../api/highgrade";
 import { fetchWellProduction } from "../api/production";
 import { fetchLocationWorkup, type LocationWorkup, type WorkupStream } from "../api/workup";
@@ -165,13 +165,13 @@ export function WorkupView() {
         <>
           <h4>Same-bench BOX locations within 1 mi (click to open; ⇄ steps back)</h4>
           <table className="box-tbl">
-            <thead><tr><th>Location</th><th className="num">ft away</th><th>Tier</th><th className="num">Oil bbl/ft</th>
+            <thead><tr><th>Location</th><th className="num">ft away</th><th>{wk.refresh ? "BOX" : "Tier"}</th><th className="num">Oil bbl/ft</th>
               <th className="num">Analogs</th><th className="num">Radius mi</th><th className="num">Lateral ft</th></tr></thead>
             <tbody>
               {wk.neighbours.map((n) => (
                 <tr key={n.stick_id} className="wk-click" onClick={() => open(n.stick_id, n.unique_id, true)}>
                   <td>{n.unique_id}</td><td className="num">{n0(n.dist_ft)}</td>
-                  <td>{n.coverage === "covered" ? "validated" : n.coverage === "covered_provisional" ? "PROVISIONAL" : (MAP_COVERAGE_LABELS[n.coverage] ?? n.coverage)}</td>
+                  <td>{n.coverage === "covered" || n.coverage === "covered_provisional" ? forecastWord(n.coverage, !!wk.refresh, true) : (MAP_COVERAGE_LABELS[n.coverage] ?? n.coverage)}</td>
                   <td className="num">{n1(n.oil_eur_ft)}</td><td className="num">{n.n_analogs ?? "—"}</td>
                   <td className="num">{n.radius_mi ?? "—"}</td><td className="num">{n0(n.lateral_ft)}</td>
                 </tr>
@@ -345,7 +345,7 @@ function CurveChart({ wk, stream, setStream, mode, setMode }: {
         ylabel={mode === "cum" ? `cum (${unit})` : `rate (${unit.replace(" per", "/d per")})`}
       />
       <div className="count">
-        Blue = BOX forecast on the analog basis (cohort P50 × haircut × proximity, uptime-free); thin lines = each analog&rsquo;s
+        Blue = BOX forecast on the analog basis ({wk.refresh ? "cohort P50 × proximity × bench calibration" : "cohort P50 × haircut × proximity"}, uptime-free); thin lines = each analog&rsquo;s
         calendar actuals per 1,000 ft of its own lateral (they carry downtime, D63){mode === "cum" ? "; dashed = analog P10 (high) / P50 / P90 (low), months with ≥ 3 analogs" : ""}.
         {stream === "water" ? " Water's analogs are the MEASURED-water cohort (sql/62), not the oil / gas analogs." : ""} Hover a line for its well.
       </div>

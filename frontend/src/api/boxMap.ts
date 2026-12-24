@@ -6,7 +6,7 @@
 // EUR / econ property in the tile and is drawn grey, never on the ramp. Econ is
 // Steven's (box_econ.box_pud_econ) for the RECORD run only, display-only (D13).
 
-import { COVERAGE_LABELS, type ProxGroup } from "./highgrade";
+import { COVERAGE_LABELS, PROX_GROUP_LABELS, type ProxGroup } from "./highgrade";
 
 export type EurStream = "oil" | "gas" | "water";
 export const EUR_STREAMS: EurStream[] = ["oil", "gas", "water"];
@@ -38,6 +38,28 @@ export const FORECAST_COVERAGE = ["covered", "covered_provisional"];
 // it as not_covered_conflict.
 export const NOT_SCREENED = "not_screened";
 export const MAP_COVERAGE_LABELS: Record<string, string> = COVERAGE_LABELS;
+// A record run of the December 2026 refresh (BOX meta `refresh` non-null; store selectBoxCalibrated) retires the validated /
+// provisional tier: every forecast location is `covered` and reads "forecast (calibrated)". Earlier runs keep their words.
+// These two functions are the ONLY place those words are chosen.
+export const CALIBRATED_LABEL = "forecast — calibrated on the bench's recent wells (BOX)";
+export function coverageLabel(k: string, calibrated: boolean): string {
+  return calibrated && k === "covered" ? CALIBRATED_LABEL : MAP_COVERAGE_LABELS[k] ?? k;
+}
+export function forecastWord(coverage: string, calibrated: boolean, short = false): string {
+  if (calibrated) return short ? "forecast" : "forecast (calibrated)";
+  return coverage === "covered" ? (short ? "validated" : "forecast — validated") : (short ? "PROVISIONAL" : "forecast — PROVISIONAL");
+}
+// A PDP-proximity outcome group in words: a refresh run applies one distance factor without a level, so the D113 / D150
+// wording of earlier runs does not describe it.
+export function proxGroupLabel(g: ProxGroup, calibrated: boolean): string {
+  if (calibrated && g === "as_is") return "no / single parent (oil × distance factor)";
+  if (calibrated && g === "haircut") return "multi-parent (oil × distance factor)";
+  return PROX_GROUP_LABELS[g];
+}
+// "(n validated · m PROVISIONAL)" beside a count of forecast locations; nothing on a refresh run.
+export function tierSplit(validated: number, provisional: number, calibrated: boolean, fmt: (n: number) => string = (n) => n.toLocaleString()): string {
+  return calibrated ? "" : ` (${fmt(validated)} validated · ${fmt(provisional)} PROVISIONAL)`;
+}
 // The nightly reconciliation's word on a BOX stick (tile property `recon_status`; absent = not
 // judged yet). A producing stick is not on the map at all. Mirrors backend BOX_STICK_STATUSES.
 export const BOX_STICK_STATUSES = ["open", "permitted", "pending", "conflict", "crowded"];

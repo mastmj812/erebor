@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { FLOW_FILTER_LABELS, FLOW_HINT, MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, deckLabel, type FlowFilter } from "../api/boxMap";
+import { FLOW_FILTER_LABELS, FLOW_HINT, MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, coverageLabel, deckLabel, proxGroupLabel, tierSplit, type FlowFilter } from "../api/boxMap";
 import {
   HG_METRICS,
   PROX_GROUP_LABELS,
@@ -21,7 +21,7 @@ import {
   type ProxGroup,
 } from "../api/highgrade";
 import { colorForBlueox } from "../map/formations";
-import { useMapStore, type HighgradeResult, type OverlayKey } from "../store";
+import { selectBoxCalibrated, useMapStore, type HighgradeResult, type OverlayKey } from "../store";
 import { BoxProximityNote, CalibrationTable } from "./BoxWorkup";
 import { ChipGroup } from "./ChipGroup";
 
@@ -47,7 +47,7 @@ const RANGE_FIELDS: { col: string; label: string; scale?: number; econ?: boolean
   { col: "water_eur_per_kft", label: "Water EUR (bbl/ft)", scale: 1000 },
   { col: "oil_eur", label: "Oil EUR (bbl)" },
   { col: "prox_factor", label: "PDP-proximity oil factor (×)",
-    hint: "Oil factor inside the stored EUR. D113 runs: 1 = as-is (unexposed / single parent), 0.75–0.94 = multi-parent haircut. D150 runs: level × distance factor on every forecast location, ~0.4–1.5 (unexposed = the level, 1.046 Delaware / 1.067 Midland)." },
+    hint: "Oil factor inside the stored EUR. D113 runs: 1 = as-is (unexposed / single parent), 0.75–0.94 = multi-parent haircut. D150 runs: level × distance factor on every forecast location, ~0.4–1.5 (unexposed = the level, 1.046 Delaware / 1.067 Midland). Refresh runs (December 2026 on): the distance factor without the level, ≤ 1 (no producing parent near = 1)." },
   { col: "lateral_ft", label: "BOX lateral (ft)" },
   { col: "econ_pv10", label: "PV10 ($MM)", econ: true },
   { col: "econ_pv20", label: "PV20 ($MM)", econ: true },
@@ -63,7 +63,7 @@ type RangeMap = Record<string, [number | null, number | null]>;
 // location outside the selection — including those BOX never measured (outside the extent, …).
 const PROX_OPTIONS: ProxGroup[] = ["as_is", "haircut", "no_precedent"];
 const PROX_SHORT: Record<ProxGroup, string> = { as_is: "≤ 1 parent", haircut: "multi-parent", no_precedent: "no precedent" };
-const PROX_HINT = "≤ 1 parent = unexposed or single parent (D113: BOX unchanged; D150: oil × level × distance factor, often above 1) · multi-parent = 2+ parents with drilled precedent (D113: oil × 0.75–0.94 haircut; D150: oil × level × distance factor) · no precedent = no forecast (D114; Midland 21a pattern / spacing). Selecting any drops the locations BOX never measured (outside the extent, emerging, …).";
+const PROX_HINT = "≤ 1 parent = unexposed or single parent (D113: BOX unchanged; D150: oil × level × distance factor, often above 1) · multi-parent = 2+ parents with drilled precedent (D113: oil × 0.75–0.94 haircut; D150: oil × level × distance factor; refresh runs: oil × distance factor, no level) · no precedent = no forecast (D114; Midland 21a pattern / spacing). Selecting any drops the locations BOX never measured (outside the extent, emerging, …).";
 
 export function HighgradePanel() {
   const basin = useMapStore((s) => s.basin);
@@ -404,7 +404,6 @@ function BoxRunNote({ meta }: { meta: BoxMeta | null }) {
           location whose configuration has no drilled precedent near it gets no forecast.{" "}
           {rf.density?.sticks_dropped != null && <>The stick set holds only the bench rows that survive the density step
             ({rf.density.sticks_dropped.toLocaleString()} candidates dropped); nothing carries a flow-unit flag.{" "}</>}
-          Where a screen still says &ldquo;validated&rdquo;, read &ldquo;forecast, calibrated&rdquo;: the tier is retired on this run.
         </div>
         <CalibrationTable rows={rf.calibration} compact />
         <div className="count" style={{ margin: "2px 0 0" }}>
@@ -528,8 +527,9 @@ function CoverageSummary({ hg }: { hg: HighgradeResult }) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const rows = MAP_COVERAGE_ORDER.filter((k) => (counts[k] ?? 0) > 0);
   const vt = hg.valued_by_tier;
-  // validated and provisional (D105) stay separate: the value carries both, so say how many of each
-  const split = ` (${vt.validated.toLocaleString()} validated · ${vt.provisional.toLocaleString()} PROVISIONAL)`;
+  const calibrated = useMapStore(selectBoxCalibrated);
+  // validated and provisional (D105) stay separate: the value carries both, so say how many of each (no tier on a refresh run)
+  const split = tierSplit(vt.validated, vt.provisional, calibrated);
   const valueNote =
     hg.metric === "well_count" ? "The count includes every screened location."
     : hg.econ ? `${hg.valued_count.toLocaleString()} priced locations${split} carry the value; the rest are excluded, not zeroed.`
@@ -543,7 +543,7 @@ function CoverageSummary({ hg }: { hg: HighgradeResult }) {
             <tr key={k} className={k === "covered" || k === "covered_provisional" ? "" : "nc"}>
               <td>{k === "covered_provisional"
                 ? <><span className="box-prov-badge">PROVISIONAL</span> {MAP_COVERAGE_LABELS[k]}</>
-                : MAP_COVERAGE_LABELS[k] ?? k}</td>
+                : coverageLabel(k, calibrated)}</td>
               <td style={{ textAlign: "right" }}>{(counts[k] ?? 0).toLocaleString()}</td>
             </tr>
           ))}
@@ -576,6 +576,7 @@ function FlowSummary({ fc }: { fc: HighgradeResult["flow_counts"] }) {
 
 // Screen-wide PDP-proximity outcomes (D112–D116): BOX's EUR already carries the oil factor.
 function ProximitySummary({ pc }: { pc: HighgradeResult["proximity_counts"] }) {
+  const calibrated = useMapStore(selectBoxCalibrated);
   const n = pc.as_is + pc.haircut + pc.no_precedent;
   if (n === 0) return null;
   const range = pc.factor_min != null && pc.factor_max != null ? ` (oil ×${pc.factor_min.toFixed(3)}–×${pc.factor_max.toFixed(3)})` : "";
@@ -584,15 +585,18 @@ function ProximitySummary({ pc }: { pc: HighgradeResult["proximity_counts"] }) {
       <div className="count" style={{ margin: 0 }}>PDP proximity of the {n.toLocaleString()} locations BOX measured:</div>
       <table className="hg-box-tbl">
         <tbody>
-          <tr><td>{PROX_GROUP_LABELS.as_is}</td><td style={{ textAlign: "right" }}>{pc.as_is.toLocaleString()}</td></tr>
-          <tr><td>{PROX_GROUP_LABELS.haircut}{range}</td><td style={{ textAlign: "right" }}>{pc.haircut.toLocaleString()}</td></tr>
+          <tr><td>{proxGroupLabel("as_is", calibrated)}</td><td style={{ textAlign: "right" }}>{pc.as_is.toLocaleString()}</td></tr>
+          <tr><td>{proxGroupLabel("haircut", calibrated)}{range}</td><td style={{ textAlign: "right" }}>{pc.haircut.toLocaleString()}</td></tr>
           <tr className="nc"><td>{PROX_GROUP_LABELS.no_precedent}</td><td style={{ textAlign: "right" }}>{pc.no_precedent.toLocaleString()}</td></tr>
         </tbody>
       </table>
       <div className="count" style={{ margin: "2px 0 0" }}>
-        BOX EUR already carries the oil factor (gas / water untouched); the range is the multi-parent group&rsquo;s.
-        On D113 runs the haircut is validated with exception and, measured on operator-selected infills, an upper
-        bound for undrilled locations — see the BOX note above.
+        {calibrated
+          ? <>BOX EUR already carries the proximity factor (the oil factor shown; gas per the run&rsquo;s note above; water untouched); the
+              range is the multi-parent group&rsquo;s.</>
+          : <>BOX EUR already carries the oil factor (gas / water untouched); the range is the multi-parent group&rsquo;s.
+              On D113 runs the haircut is validated with exception and, measured on operator-selected infills, an upper
+              bound for undrilled locations — see the BOX note above.</>}
       </div>
     </div>
   );

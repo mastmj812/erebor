@@ -7,6 +7,7 @@ import {
   NOT_COVERED_COLOR,
   PDP_COLOR,
   TIER_OF_COVERAGE,
+  forecastWord,
   UNPRICED_COLOR,
   econMetricInfo,
 } from "../api/boxMap";
@@ -19,7 +20,7 @@ import {
 } from "../map/formations";
 import { HG_GRADIENT_CSS, rampColor } from "../map/highgradeColors";
 import { stickPasses } from "../map/screen";
-import { useMapStore, type GunbarrelPad, type GunbarrelWell } from "../store";
+import { selectBoxCalibrated, useMapStore, type GunbarrelPad, type GunbarrelWell } from "../store";
 
 const M = { l: 46, r: 10, t: 18, b: 26 };
 const MUTED_GREY = "#9ca3af";
@@ -100,7 +101,7 @@ function GbTooltip({ w, x, y, muted, interactive, metricLabel, formatMetric, sta
           </td></tr>
           {w.coverage !== undefined && w.category !== "PDP" && (
             <tr><td>BOX</td><td>{w.coverage && TIER_OF_COVERAGE[w.coverage]
-              ? (TIER_OF_COVERAGE[w.coverage] === "validated" ? "forecast — validated" : "forecast — PROVISIONAL")
+              ? forecastWord(w.coverage, selectBoxCalibrated(useMapStore.getState()))
               : `not covered: ${MAP_COVERAGE_LABELS[w.coverage ?? ""] ?? w.coverage ?? "—"}`}</td></tr>
           )}
           {w.oil_eur_ft != null && <tr><td>Oil EUR</td><td>{w.oil_eur_ft.toFixed(1)} {EUR_UNIT.oil}</td></tr>}

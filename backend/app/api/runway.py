@@ -36,10 +36,10 @@ router = APIRouter(prefix="/runway", tags=["runway"])
 
 _BASIN = Query(..., pattern="^(delaware|midland)$")
 
-# Shown on the tab while Steven's prices carry no downtime (he confirmed it, 2026-12-17; the stored
-# downtime_basis label does not say so). When he has priced the refreshed record WITH downtime, set
-# this to None: the note disappears and nothing else changes.
-PRICE_NOTE: str | None = "Current prices exclude downtime, so every operator's years read high until the refreshed BOX record is priced."
+# A one-line caveat shown above the operator list while the stored prices need one; None shows nothing.
+# It read "prices exclude downtime" from 2026-12-17 until the refreshed BOX record was priced with a
+# downtime factor applied (2026-12-24; the stored downtime_basis label says which treatment).
+PRICE_NOTE: str | None = None
 
 
 def sticks_sql(econ: bool) -> str:

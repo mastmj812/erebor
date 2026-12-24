@@ -9,15 +9,16 @@ import {
   MAP_COVERAGE_LABELS,
   PROX_FILTER_GROUPS,
   deckLabel,
+  proxGroupLabel,
   type EconMetric,
   type FlowFilter,
 } from "../api/boxMap";
-import { PROX_GROUP_LABELS, fetchBoxMeta, type ProxGroup } from "../api/highgrade";
+import { fetchBoxMeta, type ProxGroup } from "../api/highgrade";
 import { selectByPolygon } from "../api/select";
 import { DealUpload } from "./DealUpload";
 import { blueoxLegend, colorForBlueox } from "../map/formations";
 import { NOT_COVERED_CLASSES, RANGE_METRICS, rangeMetricInfo, type RangeMetric } from "../map/screen";
-import { useMapStore, type OverlayKey, type SelectionRule } from "../store";
+import { selectBoxCalibrated, useMapStore, type OverlayKey, type SelectionRule } from "../store";
 import { ChipGroup } from "./ChipGroup";
 
 const OVERLAY_LABELS: Record<OverlayKey, string> = {
@@ -56,6 +57,7 @@ export function Controls() {
   const updateMapRange = useMapStore((s) => s.updateMapRange);
   const removeMapRange = useMapStore((s) => s.removeMapRange);
   const boxMeta = useMapStore((s) => s.boxMeta);
+  const calibrated = useMapStore(selectBoxCalibrated);
   const setBoxMeta = useMapStore((s) => s.setBoxMeta);
   const overlays = useMapStore((s) => s.overlays);
   const toggleOverlay = useMapStore((s) => s.toggleOverlay);
@@ -167,12 +169,15 @@ export function Controls() {
       <h3>Show</h3>
       <div className="row">
         <input id="show-validated" type="checkbox" checked={tierFilter.includes("validated")} onChange={() => toggleTier("validated")} />
-        <label htmlFor="show-validated">BOX forecast — validated</label>
+        <label htmlFor="show-validated">{calibrated ? "BOX forecast" : "BOX forecast — validated"}</label>
       </div>
-      <div className="row">
-        <input id="show-provisional" type="checkbox" checked={tierFilter.includes("provisional")} onChange={() => toggleTier("provisional")} />
-        <label htmlFor="show-provisional">BOX forecast — PROVISIONAL tier</label>
-      </div>
+      {/* a refresh run has no tier: every forecast location is `covered`, so the one box above is the whole filter */}
+      {!calibrated && (
+        <div className="row">
+          <input id="show-provisional" type="checkbox" checked={tierFilter.includes("provisional")} onChange={() => toggleTier("provisional")} />
+          <label htmlFor="show-provisional">BOX forecast — PROVISIONAL tier</label>
+        </div>
+      )}
       <div className="row">
         <input id="show-pdp" type="checkbox" checked={showPdp} onChange={() => setShowPdp(!showPdp)} />
         <label htmlFor="show-pdp">PDP (producing context)</label>
@@ -201,11 +206,13 @@ export function Controls() {
       <div style={{ marginTop: 8 }}>
         <ChipGroup
           label="PDP proximity"
-          hint="Empty = all BOX forecasts. ≤ 1 parent = unexposed / single parent (D113 oil × 1; D150 oil × level × distance factor, often above 1). Multi-parent = oil × factor (D113 haircut; D150). No-precedent locations carry no forecast (under No BOX forecast)."
+          hint={calibrated
+            ? "Empty = all BOX forecasts. ≤ 1 parent = no producing parent near (factor 1.0) or a single parent (oil × distance factor, no level). Multi-parent = oil × distance factor of 2+ parents. No-precedent locations carry no forecast (under No BOX forecast)."
+            : "Empty = all BOX forecasts. ≤ 1 parent = unexposed / single parent (D113 oil × 1; D150 oil × level × distance factor, often above 1). Multi-parent = oil × factor (D113 haircut; D150). No-precedent locations carry no forecast (under No BOX forecast)."}
           options={PROX_FILTER_GROUPS}
           selected={proxFilter}
           onToggle={(g) => toggleProx(g as ProxGroup)}
-          labelOf={(g) => PROX_GROUP_LABELS[g as ProxGroup]}
+          labelOf={(g) => proxGroupLabel(g as ProxGroup, calibrated)}
         />
       </div>
 

@@ -347,6 +347,11 @@ interface MapState {
   zoomToWorkup: () => void;
 }
 
+// The basin's BOX record is a refresh run (December 2026 method: one calibration per bench, no validated / provisional
+// tier). Derived from the BOX meta the store already holds for the basin: no second copy of that fact.
+export const selectBoxCalibrated = (s: Pick<MapState, "boxMeta" | "basin">): boolean =>
+  s.boxMeta != null && s.boxMeta.basin === s.basin && s.boxMeta.refresh != null;
+
 export const useMapStore = create<MapState>((set, get) => ({
   appMode: "map",
   highgrade: null,

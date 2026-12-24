@@ -28,7 +28,7 @@ import {
 } from "./map/sticksLayers";
 import { tileEconMetrics } from "./map/screen";
 import {
-  BOX_STICK_OUT, BOX_STICK_STATUSES, ECON_METRICS, EUR_UNIT, MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, TIER_OF_COVERAGE, deckLabel,
+  BOX_STICK_OUT, BOX_STICK_STATUSES, ECON_METRICS, EUR_UNIT, MAP_COVERAGE_LABELS, MAP_COVERAGE_ORDER, TIER_OF_COVERAGE, coverageLabel, deckLabel, forecastWord,
   flowText,
   type EconMetric,
 } from "./api/boxMap";
@@ -44,7 +44,7 @@ import { HG_HIGH, HG_LOW, HG_MID } from "./map/highgradeColors";
 import { fmtHgValue, hgAggLabel, hgMetricInfo, hgMetricLabel } from "./api/highgrade";
 import { selectByPolygon } from "./api/select";
 import { fetchWellProduction } from "./api/production";
-import { basinBbox, useMapStore, type DealFeature, type OverlayKey } from "./store";
+import { basinBbox, selectBoxCalibrated, useMapStore, type DealFeature, type OverlayKey } from "./store";
 
 const AOI_SOURCE = "aoi";
 const DEALS_SOURCE = "deals";
@@ -967,7 +967,7 @@ function padPopupHtml(p: Record<string, unknown>, metric: string, agg: string, e
   // why each location in the pad is (not) forecast — one row per non-empty class
   const covRows = MAP_COVERAGE_ORDER
     .filter((k) => Number(p[`nc_${k}`] ?? 0) > 0)
-    .map((k) => `<tr><td>${esc(MAP_COVERAGE_LABELS[k] ?? k)}</td><td>${fmtInt(p[`nc_${k}`])}</td></tr>`)
+    .map((k) => `<tr><td>${esc(coverageLabel(k, selectBoxCalibrated(useMapStore.getState())))}</td><td>${fmtInt(p[`nc_${k}`])}</td></tr>`)
     .join("");
   // the value's validated / provisional make-up (D105), stated whenever a provisional location is in it
   const nProv = Number(p.nv_provisional ?? 0);
@@ -1089,7 +1089,8 @@ function popupHtml(
   const boxRow = p.category === "PDP"
     ? `<tr><td>BOX</td><td>producing — context only</td></tr>`
     : tier
-      ? `<tr><td>BOX</td><td>${tier === "validated" ? "forecast — validated" : "forecast — <b>PROVISIONAL</b> tier (D105)"}</td></tr>`
+      ? `<tr><td>BOX</td><td>${selectBoxCalibrated(useMapStore.getState()) ? forecastWord(cov ?? "", true)
+          : tier === "validated" ? "forecast — validated" : "forecast — <b>PROVISIONAL</b> tier (D105)"}</td></tr>`
       : `<tr><td>BOX</td><td>Not covered: ${esc(MAP_COVERAGE_LABELS[cov ?? ""] ?? cov)}</td></tr>`;
   const prox = p.prox_outcome
     ? `<tr><td>Proximity</td><td>${esc(String(p.prox_outcome).replaceAll("_", " "))}${p.prox_factor != null ? ` · oil × ${Number(p.prox_factor).toFixed(3)}` : ""}</td></tr>`

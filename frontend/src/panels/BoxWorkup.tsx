@@ -58,8 +58,7 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
     <>
       {" "}(same bench, then distance; Cui &amp; Cross-translated from the analogs&rsquo; laterals to the location&rsquo;s), then the
       proximity factor and <strong>one calibration per bench</strong>, measured on the bench&rsquo;s recent wells. No walk-forward
-      haircut and no validated / provisional tier on this run: where a column or badge below still says &ldquo;covered&rdquo;, read
-      &ldquo;forecast, calibrated&rdquo;
+      haircut and no validated / provisional tier on this run
     </>
   ) : sel ? (
     <>
@@ -101,7 +100,11 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
         <>
           <div className="caveat">
             <strong>How to read this workup.</strong> Forecast = the analog cohort's <strong>P50</strong> per 1,000 ft
-            {method}{data.proximity
+            {method}{refresh
+              ? <>. Proximity = oil × a distance factor of the producing wells around the location, without a level (1.0 with no
+                parent near){data.proximity?.gas_exponent ? `; gas × that factor ^ ${data.proximity.gas_exponent}` : "; gas untouched"};
+                water untouched; a configuration without drilled precedent near it gets no forecast</>
+              : data.proximity
               ? <>, then the PDP-proximity <strong>oil</strong> factor: D113 runs, for a PUD with 2+ depleted parents, the
                 factor of its configuration; D150 runs, level × distance factor on every forecast PUD, often above 1 (gas and
                 water untouched; a configuration without drilled precedent gets no forecast, D114)</>
@@ -109,8 +112,7 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
             are <strong>uptime-free</strong> (D63); EUR = raw 50-yr technical integral, no economic limit.
             {hasWater
               ? <> <strong>Water</strong> = WOR vs cumulative oil fitted on nearby same-bench wells with MEASURED water
-                  (reaching up to 50 mi; a calculated-water fallback is flagged), applied to the raw BOX oil before any
-                  haircut; it carries its own tier — validated on WCA / BS2_S, provisional elsewhere (D107–D110).</>
+                  (reaching up to 50 mi; a calculated-water fallback is flagged), applied to the {refresh ? "raw cohort × lateral oil" : "raw BOX oil before any haircut"}; it carries its own tier — validated on WCA / BS2_S, provisional elsewhere (D107–D110).</>
               : " Oil + gas only on this run."}
             {" "}Error = actual ÷ forecast − 1 (negative = the method forecast HIGH).
             {anyProv && (
@@ -127,7 +129,7 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
       )}
 
       <h4>Locations — BOX sticks (the Novi columns are blank: Novi does not forecast a BOX stick)</h4>
-      <LocationsTable rows={[...covered, ...others]} />
+      <LocationsTable rows={[...covered, ...others]} calibrated={!!refresh} />
 
       {measured.length > 0 && (
         <>
@@ -148,8 +150,10 @@ export function BoxWorkup({ basin, padKey }: { basin: string; padKey: string }) 
           <h4>Forecast vs analog actuals (oil, cumulative per 1,000 ft)</h4>
           <Chart chart={data.chart} />
           <div className="count" style={{ margin: "2px 0 0" }}>
-            Blue = each validated location's forecast (P50 × haircut, uptime-free){nProv > 0 ? "; amber dashed = each PROVISIONAL location's (raw P50, no haircut, D105)" : ""}{nFactored > 0
-              ? "; either × its PDP-proximity oil factor where it is not 1" : ""}. Grey = the named analogs' ACTUAL calendar
+            {refresh
+              ? "Blue = each location's forecast (cohort P50 × lateral × proximity × bench calibration, uptime-free)"
+              : `Blue = each validated location's forecast (P50 × haircut, uptime-free)${nProv > 0 ? "; amber dashed = each PROVISIONAL location's (raw P50, no haircut, D105)" : ""}${nFactored > 0
+                ? "; either × its PDP-proximity oil factor where it is not 1" : ""}`}. Grey = the named analogs' ACTUAL calendar
             cumulative per 1,000 ft: P10 (high) – P90 (low) band and P50, months with ≥ 3 analogs reporting
             ({data.chart.n_analog_curves} analogs). Calendar actuals carry downtime; the forecast does not (D63).
           </div>
@@ -237,13 +241,13 @@ function WaterDisclosure({ groups }: { groups: BoxGroup[] }) {
   );
 }
 
-function LocationsTable({ rows }: { rows: BoxPadLocation[] }) {
+function LocationsTable({ rows, calibrated = false }: { rows: BoxPadLocation[]; calibrated?: boolean }) {
   return (
     <table className="box-tbl">
       <thead>
         <tr>
           <th>stick</th><th>bench</th><th>BOX coverage</th><th>lateral ft</th><th>spacing ft</th><th>analogs · radius</th>
-          <th>BOX oil EUR bbl</th><th>EUR haircut · calibration</th><th>PDP prox ×</th><th>BOX oil /kft</th><th>Novi oil /kft</th><th>BOX ÷ Novi</th><th>oil cum-12</th>
+          <th>BOX oil EUR bbl</th><th>{calibrated ? "calibration ×" : "EUR haircut"}</th><th>PDP prox ×</th><th>BOX oil /kft</th><th>Novi oil /kft</th><th>BOX ÷ Novi</th><th>oil cum-12</th>
           <th>oil Di nom (1-yr eff) · b</th><th>BOX gas EUR mcf</th>
           <th>BOX water EUR bbl</th><th>water /kft</th><th>WOR cum-12</th><th>water tier · analogs · reach</th><th>flags</th>
         </tr>
@@ -256,14 +260,15 @@ function LocationsTable({ rows }: { rows: BoxPadLocation[] }) {
             <tr key={l.stick_id} className={cov ? "" : "nc"}>
               <td title={l.unique_id}>{l.stick_id}</td>
               <td>{l.formation_blueox}</td>
-              <td>{l.coverage === "covered" ? "covered"
+              <td>{l.coverage === "covered" ? (calibrated ? "forecast" : "covered")
                 : l.coverage === "covered_provisional" ? <span className="box-prov-badge">PROVISIONAL</span>
                 : COVERAGE_LABELS[l.coverage] ?? l.coverage}</td>
               <td>{n0(cov ? l.lateral_ft : l.ll_ft)}</td>
               <td>{cov ? `${n0(l.planned_spacing_ft)}${l.spacing_source === "default_880" ? " (default)" : ""}` : ""}</td>
               <td>{cov || l.n_analogs != null ? `${l.n_analogs ?? "—"} · ${l.radius_mi?.toFixed(1) ?? "—"} mi${l.search_mode === "strike" ? " strike" : ""}` : ""}</td>
               <td>{cov ? n0(l.oil_eur) : "not covered"}</td>
-              <td>{cov && l.oil_haircut != null ? `×${l.oil_haircut.toFixed(3)}${l.oil_calibration != null && l.oil_calibration !== 1 ? ` · ×${l.oil_calibration.toFixed(3)}` : ""}` : ""}</td>
+              <td>{!cov ? "" : calibrated ? (l.oil_calibration != null ? `×${l.oil_calibration.toFixed(3)}` : "")
+                : l.oil_haircut != null ? `×${l.oil_haircut.toFixed(3)}` : ""}</td>
               <td title={l.prox_outcome_text ?? undefined}>{proxCell(l)}</td>
               <td>{cov ? n0(l.oil_eur_per_kft) : ""}</td>
               <td>{n0(l.novi_oil_eur_per_kft)}</td>
@@ -416,7 +421,7 @@ export function BoxProximityNote({ p, compact = false }: { p: BoxProximity; comp
           {p.oil_eur_mmbbl_before != null && p.oil_eur_mmbbl_after != null && (
             <> Oil EUR {Math.round(p.oil_eur_mmbbl_before).toLocaleString()} → {Math.round(p.oil_eur_mmbbl_after).toLocaleString()} MMbbl
               ({eurPct}) vs run {p.source_run ?? "—"}.</>
-          )}{" "}Gas and water untouched.
+          )}{" "}{p.level_applied === false && p.gas_exponent ? "Water untouched." : "Gas and water untouched."}
         </div>
       )}
     </div>

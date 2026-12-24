@@ -281,6 +281,21 @@ def refresh_block(run: dict[str, Any]) -> dict[str, Any] | None:
             "calibration": calibration_rows(run)}
 
 
+def on_box_sticks(run: dict[str, Any]) -> bool:
+    """The run's locations are BOX sticks (box.location ids), not Novi sticks: a refresh run, or a step-23 run stored after
+    the 2026-11-24 cutover (its proximity disclosure carries `box_sticks`)."""
+    d = run.get("disclosure") or {}
+    return is_refresh(run) or "box_sticks" in (d.get("proximity") or {})
+
+
+def stale_vintage(run: dict[str, Any], vintages: list[str]) -> bool:
+    """The Map's "a newer Novi vintage is loaded" banner. It is about Novi STICK ids: a run on Novi sticks keys on its own
+    vintage's ids, so a newer vintage leaves sticks without a row. A run on BOX sticks keys on BOX location ids; its
+    report_version is the DSU polygon vintage the stick set was generated on, and a reloaded Novi vintage changes nothing it
+    reads. Never stale for such a run."""
+    return not on_box_sticks(run) and run["report_version"] not in vintages
+
+
 def tier_block(disc: dict[str, Any], calibrated: bool = False) -> dict[str, Any]:
     """A group's evidence tier (D105). Validated groups (WCA, BS2_S, WCXY: no `tier` key;
     step-15 WCB_1 / WCC: tier "validated") keep the 9c shape. Provisional groups also
@@ -492,7 +507,7 @@ def meta(basin: str = _BASIN, session: Session = Depends(get_session)) -> dict:
         "intel_report_versions": list(vintages),
         # the record run keys on its own vintage's stick ids; a newer Novi vintage in the
         # warehouse means sticks read not_screened until the quarterly BOX refresh
-        "stale": run["report_version"] not in vintages,
+        "stale": stale_vintage(run, list(vintages)),
         "scope": [dict(s) for s in scope],
     }
 

@@ -4,7 +4,7 @@ import { fetchBoxProfile } from "../api/production";
 import { colorForBlueox } from "../map/formations";
 import { stickPasses } from "../map/screen";
 import { COVERAGE_LABELS, isForecastClass } from "../api/highgrade";
-import { useMapStore, type Phase, type WellSource } from "../store";
+import { selectBoxCalibrated, useMapStore, type Phase, type WellSource } from "../store";
 import { LineChart, type Series } from "./LineChart";
 
 const PHASES: Phase[] = ["oil", "gas", "water"];
@@ -45,6 +45,7 @@ export function ProductionView(_props: { width?: number; height?: number }) {
   const [chartRef, chartSize] = useBoxSize();
   const aoi = useMapStore((s) => s.aoi);
   const basin = useMapStore((s) => s.basin);
+  const calibrated = useMapStore(selectBoxCalibrated);
   const rule = useMapStore((s) => s.selectionRule);
   const excluded = useMapStore((s) => s.excludedFormations);
   const formationFilter = useMapStore((s) => s.formationFilter);
@@ -202,12 +203,12 @@ export function ProductionView(_props: { width?: number; height?: number }) {
           {phase === "water"
             ? (box.streams.water
               ? <>BOX water = WOR vs cumulative oil fitted on MEASURED-water analogs{box.water_source === "calculated_fallback" ? " (none within 50 mi: calculated-water fallback)" : ""}, applied to the
-                  raw box_v2 oil (before any haircut), uptime-free; production through {box.data_through}.
+                  {calibrated ? "raw cohort × lateral oil" : "raw box_v2 oil (before any haircut)"}, uptime-free; production through {box.data_through}.
                   {" "}{boxWaterProv
                     ? <span className="box-prov-badge">WATER PROVISIONAL</span>
                     : <span>Water tier: validated (WCA / BS2_S holdout, D110).</span>}</>
               : "This BOX run carries no water.")
-            : `BOX = analog cohort P50 × walk-forward haircut, uptime-free (apply F(k) or a downtime factor, never both); production through ${box.data_through}. ${noNovi ? "No Novi curve: Novi forecasts its own sticks, not a BOX stick." : "Novi = Novi's own forecast."}`}
+            : `BOX = analog cohort P50 × ${calibrated ? "lateral × proximity × bench calibration" : "walk-forward haircut"}, uptime-free (apply F(k) or a downtime factor, never both); production through ${box.data_through}. ${noNovi ? "No Novi curve: Novi forecasts its own sticks, not a BOX stick." : "Novi = Novi's own forecast."}`}
         </div>
       )}
       {prod || overlay ? (

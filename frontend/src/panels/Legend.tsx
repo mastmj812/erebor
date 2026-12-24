@@ -9,19 +9,20 @@ import {
   FLOW_HINT,
   FLOW_LABELS,
   FORECAST_COVERAGE,
-  MAP_COVERAGE_LABELS,
   MAP_COVERAGE_ORDER,
   NOT_COVERED_COLOR,
   NOT_SCREENED,
   PDP_COLOR,
   UNPRICED_COLOR,
+  coverageLabel,
   deckLabel,
   econMetricInfo,
   fetchBoxLegend,
+  tierSplit,
 } from "../api/boxMap";
 import { blueoxLegend } from "../map/formations";
 import { HG_HIGH, HG_LOW, HG_MID } from "../map/highgradeColors";
-import { useMapStore } from "../store";
+import { selectBoxCalibrated, useMapStore } from "../store";
 
 const _fmt = new Intl.NumberFormat("en-US");
 
@@ -38,6 +39,7 @@ export function Legend() {
   const legend = useMapStore((s) => s.mapLegend);
   const setMapLegend = useMapStore((s) => s.setMapLegend);
   const boxMeta = useMapStore((s) => s.boxMeta);
+  const calibrated = useMapStore(selectBoxCalibrated);
   const benches = useMapStore((s) => s.formationFilter);
   const exclude = useMapStore((s) => s.excludedFormations);
   const tiers = useMapStore((s) => s.tierFilter);
@@ -78,12 +80,12 @@ export function Legend() {
     return (
       <div className="panel legend">
         <h3>BOX coverage (record run{boxMeta ? ` ${boxMeta.run.run_id}` : ""})</h3>
-        {MAP_COVERAGE_ORDER.filter((k) => k in counts || k === "covered" || k === "covered_provisional" || k === NOT_SCREENED || k === "bench_not_in_box").map((k) => (
+        {MAP_COVERAGE_ORDER.filter((k) => k in counts || k === "covered" || (k === "covered_provisional" && !calibrated) || k === NOT_SCREENED || k === "bench_not_in_box").map((k) => (
           <div className="item" key={k}>
             {FORECAST_COVERAGE.includes(k)
               ? <span className="swatch" style={{ background: COVERAGE_COLORS[k] }} />
               : <span className="swatch dashed" style={{ borderColor: COVERAGE_COLORS[k] }} />}
-            <span className="legend-label">{MAP_COVERAGE_LABELS[k] ?? k}</span>
+            <span className="legend-label">{coverageLabel(k, calibrated)}</span>
             {k in counts && <span className="legend-count">{_fmt.format(counts[k])}</span>}
           </div>
         ))}
@@ -143,8 +145,9 @@ export function Legend() {
           <div className="count" style={{ margin: "4px 0 0" }}>
             P5 → P95 of {_fmt.format(legend!.n)} forecast locations
             {benches.length ? ` on ${benches.join(", ")}` : " on every bench"}
-            {exclude.length ? ` except ${exclude.join(", ")}` : ""} ({_fmt.format(legend!.tier_counts?.validated ?? 0)} validated ·{" "}
-            {_fmt.format(legend!.tier_counts?.provisional ?? 0)} PROVISIONAL){lowBetter ? " · red = lower (better)" : " · red = higher"}.
+            {exclude.length ? ` except ${exclude.join(", ")}` : ""}
+            {tierSplit(legend!.tier_counts?.validated ?? 0, legend!.tier_counts?.provisional ?? 0, calibrated, (n) => _fmt.format(n))}
+            {lowBetter ? " · red = lower (better)" : " · red = higher"}.
             Values past either end take the end color.
           </div>
         </>
@@ -165,8 +168,9 @@ export function Legend() {
       )}
       {!isEcon && (
         <div style={{ fontSize: 11, color: "#71717a", marginTop: 4 }}>
-          Raw 50-yr technical EUR ÷ lateral, per foot; includes the bench haircut and the proximity oil
-          factor (D113 / D150). Provisional-tier PUDs are on the same ramp — check the tier in the popup.
+          {calibrated
+            ? "Raw 50-yr technical EUR ÷ lateral, per foot; includes the proximity factor and the bench calibration."
+            : "Raw 50-yr technical EUR ÷ lateral, per foot; includes the bench haircut and the proximity oil factor (D113 / D150). Provisional-tier PUDs are on the same ramp — check the tier in the popup."}
         </div>
       )}
     </div>

@@ -22,7 +22,7 @@ import {
 } from "../api/highgrade";
 import { colorForBlueox } from "../map/formations";
 import { useMapStore, type HighgradeResult, type OverlayKey } from "../store";
-import { BoxProximityNote } from "./BoxWorkup";
+import { BoxProximityNote, CalibrationTable } from "./BoxWorkup";
 import { ChipGroup } from "./ChipGroup";
 
 // Highgrade on BOX (overhaul step 5). The locations are BOX sticks, grouped by the DSU each was
@@ -389,6 +389,32 @@ function BoxRunNote({ meta }: { meta: BoxMeta | null }) {
   const sel = groups.find((g) => g.selection)?.selection ?? null;
   const cut = groups.filter((g) => (g.haircut_streams ?? []).length > 0)
     .map((g) => `${g.formations.join(" / ")} ${(g.haircut_streams ?? []).join(" + ")}`);
+  if (meta.refresh) {  // a refresh run (engineering_db sql/83): its own method statement; no haircut table, no tier
+    const rf = meta.refresh;
+    return (
+      <div className="caveat" style={{ margin: "4px 0 10px" }}>
+        <div>
+          <strong>BOX run {r.run_id}</strong> (record) · BOX sticks{rf.location_set_id != null ? ` (set ${rf.location_set_id})` : ""}, Novi {r.report_version} DSUs ·
+          production through {r.data_through} · code {r.code_sha.slice(0, 7)}
+        </div>
+        <div style={{ marginTop: 4 }}>
+          Analog-workup forecasts: {rf.statement} EUR = raw 50-yr technical integral.{" "}
+          {hasWater && <>Water = WOR vs cumulative oil on MEASURED-water analogs, applied to the raw cohort × lateral oil (D107 / D108).{" "}</>}
+          Proximity: oil × the distance factor{rf.gas_proximity_exponent ? `, gas × that factor ^ ${rf.gas_proximity_exponent}` : ", gas none"}; a
+          location whose configuration has no drilled precedent near it gets no forecast.{" "}
+          {rf.density?.sticks_dropped != null && <>The stick set holds only the bench rows that survive the density step
+            ({rf.density.sticks_dropped.toLocaleString()} candidates dropped); nothing carries a flow-unit flag.{" "}</>}
+          Where a screen still says &ldquo;validated&rdquo;, read &ldquo;forecast, calibrated&rdquo;: the tier is retired on this run.
+        </div>
+        <CalibrationTable rows={rf.calibration} compact />
+        <div className="count" style={{ margin: "2px 0 0" }}>
+          Calibration = recent wells&rsquo; actual ÷ (cohort × lateral × F(k) × proximity), one flat multiplier on every month; wells = the
+          recent wells it was measured on at 12 months; quote it with its paired F(k) (24 months shown; published, not applied). Volumes are uptime-free: apply F(k) or a downtime factor, never both.
+        </div>
+        {meta.proximity && <BoxProximityNote p={meta.proximity} />}
+      </div>
+    );
+  }
   return (
     <div className="caveat" style={{ margin: "4px 0 10px" }}>
       <div>

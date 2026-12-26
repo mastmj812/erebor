@@ -457,6 +457,33 @@ def water_block(run: dict[str, Any], group: str) -> dict[str, Any] | None:
             "lines": [{"horizon": f"cum-{k}", **v} for k, v in sorted((g.get("lines") or {}).items(), key=lambda kv: int(kv[0]))]}
 
 
+def water_restore_block(run: dict[str, Any]) -> dict[str, Any] | None:
+    """The run's water re-store note (forecast_run.disclosure -> 'water' -> 'restore_26', written by engineering_db
+    scripts/box_water_restore.py), or None on a run whose water is as first stored. Keeps the run's own sentences (why,
+    the label rule, the cap rule, what it means for the accuracy lines and for stored prices) and sums its per-bench and
+    per-pool counts; water EUR in bbl, before and after. Display only: nothing here is computed from the forecast rows."""
+    r = ((run.get("disclosure") or {}).get("water") or {}).get("restore_26")
+    if not r:
+        return None
+    cap = r.get("analog_water_to_oil_cap") or {}
+    benches = [{"bench": b, "sticks": v.get("sticks"), "water_eur_before": v.get("water_eur_bbl_before"),
+                "water_eur_after": v.get("water_eur_bbl_after")} for b, v in sorted((r.get("by_bench") or {}).items())]
+    before = sum(b["water_eur_before"] or 0.0 for b in benches)
+    after = sum(b["water_eur_after"] or 0.0 for b in benches)
+    return {
+        "date": r.get("date"), "reason": r.get("reason"), "label_rule": r.get("label_rule"),
+        "sticks": r.get("sticks"), "sticks_changed": r.get("sticks_with_a_changed_analog_list"),
+        "gas_tied_pool_wells": sum(int(v.get("water_tied_to_gas") or 0) for v in (r.get("gas_tied_pool_wells") or {}).values()),
+        "cap": cap.get("cap"), "cap_rule": cap.get("rule"),
+        "cap_pool_wells": sum(int(v.get("dropped") or 0) for v in (cap.get("pool_wells_left_out") or {}).values()),
+        "water_eur_before": before if benches else None, "water_eur_after": after if benches else None,
+        "water_eur_change": (after / before - 1.0) if before else None,
+        "by_bench": benches,
+        "accuracy_lines": r.get("accuracy_lines"), "econ": r.get("econ"),
+        "build_sha": (r.get("water_build") or {}).get("code_sha"),
+    }
+
+
 @router.get("/meta")
 def meta(basin: str = _BASIN, session: Session = Depends(get_session)) -> dict:
     run = record_run(session, basin)
@@ -497,6 +524,7 @@ def meta(basin: str = _BASIN, session: Session = Depends(get_session)) -> dict:
         "groups": group_blocks(run, run_groups(run)),
         "refresh": refresh_block(run),
         "proximity": proximity_block(run),
+        "water_restore": water_restore_block(run),
         "decks": [{**d, "built_at": d["built_at"].isoformat() if d["built_at"] else None,
                    "pushed_at": d["pushed_at"].isoformat() if d["pushed_at"] else None} for d in decks],
         # overhaul decision 2: econ only for the record run; until Steven prices it, say so

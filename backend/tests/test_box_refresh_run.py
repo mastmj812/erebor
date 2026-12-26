@@ -66,3 +66,20 @@ def test_the_novi_vintage_banner_is_for_runs_on_novi_sticks_only():
     step23_on_box_sticks = {"report_version": "2026Q3", "disclosure": {"proximity": {"box_sticks": {}}}}
     assert not box.stale_vintage(step23_on_box_sticks, ["2026Q4"])
     assert not box.stale_vintage({**RUN, "report_version": "2026Q3"}, ["2026Q4"])      # a refresh run is on BOX sticks
+
+
+def test_the_water_restore_note_is_the_runs_own_and_absent_when_water_is_as_first_stored():
+    assert box.water_restore_block(RUN) is None and box.water_restore_block({"disclosure": {"water": {"method": "ratio"}}}) is None
+    note = {"date": "2026-12-26", "reason": "water tied to gas", "label_rule": "sql/41 v2", "sticks": 30, "sticks_with_a_changed_analog_list": 12,
+            "by_bench": {"WCB_1": {"sticks": 20, "water_eur_bbl_before": 600.0, "water_eur_bbl_after": 450.0},
+                         "WCA_1": {"sticks": 10, "water_eur_bbl_before": 400.0, "water_eur_bbl_after": 350.0}},
+            "gas_tied_pool_wells": {"WCA": {"pool": 50, "water_tied_to_gas": 7}, "WCB": {"pool": 40, "water_tied_to_gas": 2}},
+            "analog_water_to_oil_cap": {"cap": 15.0, "rule": "above 15 is not a water analog",
+                                        "pool_wells_left_out": {"WCA": {"dropped": 3}, "WCB": {"dropped": 1}}},
+            "accuracy_lines": "kept as scored", "econ": "prices before this date used the replaced water",
+            "water_build": {"code_sha": "abc1234def"}}
+    w = box.water_restore_block({"disclosure": {**RUN["disclosure"], "water": {"method": "ratio", "restore_26": note}}})
+    assert (w["date"], w["sticks"], w["sticks_changed"], w["gas_tied_pool_wells"], w["cap"], w["cap_pool_wells"]) == ("2026-12-26", 30, 12, 9, 15.0, 4)
+    assert (w["water_eur_before"], w["water_eur_after"]) == (1000.0, 800.0) and abs(w["water_eur_change"] + 0.2) < 1e-12
+    assert [b["bench"] for b in w["by_bench"]] == ["WCA_1", "WCB_1"]                       # the run's benches, sorted
+    assert (w["reason"], w["accuracy_lines"], w["econ"], w["build_sha"]) == ("water tied to gas", "kept as scored", note["econ"], "abc1234def")

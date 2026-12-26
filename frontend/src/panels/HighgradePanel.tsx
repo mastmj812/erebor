@@ -14,6 +14,7 @@ import {
   isMedianMetric,
   isPerKftMetric,
   type BoxMeta,
+  type BoxWaterRestore,
   type HighgradeAgg,
   type HighgradeFacets,
   type HighgradeFilters,
@@ -370,6 +371,51 @@ function pct(v: number | null | undefined, digits = 1): string {
   return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
 }
 
+// The run's water re-store note (backend box.water_restore_block): the water stream of this run was replaced after the
+// run was stored. The sentences are the run's own (forecast_run.disclosure.water.restore_26); oil and gas are untouched.
+function WaterRestoreNote({ w }: { w: BoxWaterRestore }) {
+  const mm = (v: number | null) => (v == null ? "—" : (v / 1e6).toLocaleString(undefined, { maximumFractionDigits: 0 }));
+  const chg = (a: number | null, b: number | null) => (a && b != null ? `${((b / a - 1) * 100).toFixed(1)}%` : "—");
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div>
+        <strong>Water re-stored {w.date}</strong>: {w.reason}.
+      </div>
+      <div className="count" style={{ margin: "2px 0 0" }}>
+        {w.sticks_changed != null && w.sticks != null && <>{w.sticks_changed.toLocaleString()} of {w.sticks.toLocaleString()} locations
+          changed their analog list. </>}
+        Water EUR {mm(w.water_eur_before)} → {mm(w.water_eur_after)} MMbbl ({chg(w.water_eur_before, w.water_eur_after)}).{" "}
+        Pool wells left out: {w.gas_tied_pool_wells.toLocaleString()} with water tied to gas
+        {w.cap != null && <>, {w.cap_pool_wells.toLocaleString()} above a water / oil of {w.cap} over months 1–24</>} (counted per analog pool).
+        {w.accuracy_lines && <> Accuracy: {w.accuracy_lines}.</>}
+        {w.econ && <> Economics: {w.econ}.</>}
+      </div>
+      {w.by_bench.length > 0 && (
+        <details style={{ marginTop: 2 }}>
+          <summary className="count" style={{ margin: 0, cursor: "pointer" }}>Water EUR by bench, before and after</summary>
+          <table className="box-table" style={{ marginTop: 2 }}>
+            <thead>
+              <tr><th>bench</th><th style={{ textAlign: "right" }}>locations</th><th style={{ textAlign: "right" }}>before, MMbbl</th>
+                <th style={{ textAlign: "right" }}>after, MMbbl</th><th style={{ textAlign: "right" }}>change</th></tr>
+            </thead>
+            <tbody>
+              {w.by_bench.map((b) => (
+                <tr key={b.bench}>
+                  <td>{b.bench}</td>
+                  <td style={{ textAlign: "right" }}>{b.sticks?.toLocaleString() ?? "—"}</td>
+                  <td style={{ textAlign: "right" }}>{mm(b.water_eur_before)}</td>
+                  <td style={{ textAlign: "right" }}>{mm(b.water_eur_after)}</td>
+                  <td style={{ textAlign: "right" }}>{chg(b.water_eur_before, b.water_eur_after)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </div>
+  );
+}
+
 // BOX provenance + the method statement every BOX number carries (D59 condition 3,
 // D62/D63; water D107-D110; proximity D112-D116).
 function BoxRunNote({ meta }: { meta: BoxMeta | null }) {
@@ -411,6 +457,7 @@ function BoxRunNote({ meta }: { meta: BoxMeta | null }) {
           recent wells it was measured on at 12 months; quote it with its paired F(k) (24 months shown; published, not applied). Volumes are uptime-free: apply F(k) or a downtime factor, never both.
         </div>
         {meta.proximity && <BoxProximityNote p={meta.proximity} />}
+        {meta.water_restore && <WaterRestoreNote w={meta.water_restore} />}
       </div>
     );
   }
@@ -489,6 +536,7 @@ function BoxRunNote({ meta }: { meta: BoxMeta | null }) {
         </table>
       )}
       {meta.proximity && <BoxProximityNote p={meta.proximity} />}
+      {meta.water_restore && <WaterRestoreNote w={meta.water_restore} />}
       {meta.stale && (
         <div style={{ color: "#991b1b", marginTop: 4 }}>
           The warehouse holds Novi {meta.intel_report_versions.join(", ")}; this run keys on {r.report_version} sticks —

@@ -190,6 +190,16 @@ export interface BoxRefresh {
   density?: { sticks_dropped?: number; rows_given_way?: number; version?: string } | null;
   calibration: BoxCalibrationRow[];
 }
+// The run's water re-store note (backend box.water_restore_block; engineering_db box_water_restore): null / absent on a run
+// whose water is as first stored. The sentences are the run's own; water EUR in bbl.
+export interface BoxWaterRestore {
+  date: string | null; reason: string | null; label_rule: string | null;
+  sticks: number | null; sticks_changed: number | null; gas_tied_pool_wells: number;
+  cap: number | null; cap_rule: string | null; cap_pool_wells: number;
+  water_eur_before: number | null; water_eur_after: number | null; water_eur_change: number | null;
+  by_bench: { bench: string; sticks: number | null; water_eur_before: number | null; water_eur_after: number | null }[];
+  accuracy_lines: string | null; econ: string | null; build_sha: string | null;
+}
 // One coverage group of the record run (D103 by_bench): WCA, BS2_S, WCXY_WCA1, or a step-15 bench.
 export interface BoxGroup {
   group: string; label: string; formations: string[]; spec: string; radius_basis: string;
@@ -250,6 +260,7 @@ export interface BoxMeta {
   groups?: BoxGroup[];
   refresh?: BoxRefresh | null;
   proximity?: BoxProximity | null;
+  water_restore?: BoxWaterRestore | null;
   decks: BoxDeck[];
   intel_report_versions: string[];
   stale: boolean;

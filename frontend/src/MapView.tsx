@@ -57,10 +57,13 @@ const ACC_HIT = "acc-wells-hit";
 const ACC_GRID_SOURCE = "acc-grid";
 const ACC_GRID_FILL = "acc-grid-fill";
 const ACC_GRID_LINE = "acc-grid-line";
-// Map-tab BOX workup: the clicked location, its named analogs and the same-bench producers
-// nearby that are NOT analogs (api/workup.ts -> geo).
+// Map-tab BOX workup: the clicked location, its named OIL / GAS analogs and the same-bench
+// producers nearby that are NOT analogs (api/workup.ts -> geo). The WATER cohort is a different,
+// usually wider set of wells: it has its own layer and its own toggle (WK_WATER_LAYERS).
 const WK_SOURCE = "workup";
 const WK_LAYERS = ["wk-casing", "wk-nearby", "wk-analog", "wk-location", "wk-label"];
+const WK_WATER_LAYERS = ["wk-water-casing", "wk-water"];
+const WK_WATER_COLOR = "#0d9488"; // teal; the oil / gas cohort is orange
 // Runway tab: the chosen operator's DSUs, producers and BOX sticks (api/runway.ts).
 const RW_DSU_SOURCE = "rw-dsus";
 const RW_DSU_FILL = "rw-dsus-fill";
@@ -270,6 +273,7 @@ export function MapView() {
   const accGrid = useMapStore((s) => s.accGrid);
   const workup = useMapStore((s) => s.workup);
   const workupOnMap = useMapStore((s) => s.workupOnMap);
+  const workupWaterOnMap = useMapStore((s) => s.workupWaterOnMap);
   const workupZoom = useMapStore((s) => s.workupZoom);
   const runwayDetail = useMapStore((s) => s.runwayDetail);
   const runwayCutoff = useMapStore((s) => s.runwayCutoff);
@@ -538,8 +542,20 @@ export function MapView() {
       map.addSource(WK_SOURCE, { type: "geojson", data: EMPTY_FC });
       // a white casing so the cohort reads apart from ramp-colored sticks underneath
       map.addLayer({
-        id: "wk-casing", type: "line", source: WK_SOURCE,
+        id: "wk-casing", type: "line", source: WK_SOURCE, filter: ["!=", ["get", "role"], "water_analog"],
         paint: { "line-color": "#ffffff", "line-width": ["case", ["==", ["get", "role"], "location"], 10, 8], "line-opacity": 0.95 },
+      });
+      // the water cohort: a wide teal line UNDER the oil / gas analogs, so a well in both
+      // cohorts reads as orange with a teal edge. Hidden until its toggle is on.
+      map.addLayer({
+        id: "wk-water-casing", type: "line", source: WK_SOURCE, filter: ["==", ["get", "role"], "water_analog"],
+        layout: { visibility: "none", "line-cap": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 12, "line-opacity": 0.95 },
+      });
+      map.addLayer({
+        id: "wk-water", type: "line", source: WK_SOURCE, filter: ["==", ["get", "role"], "water_analog"],
+        layout: { visibility: "none", "line-cap": "round" },
+        paint: { "line-color": WK_WATER_COLOR, "line-width": 8, "line-opacity": 0.9 },
       });
       map.addLayer({
         id: "wk-nearby", type: "line", source: WK_SOURCE, filter: ["==", ["get", "role"], "nearby"],
@@ -870,7 +886,9 @@ export function MapView() {
     src.setData(workup?.geo ?? EMPTY_FC);
     const vis = workup && workupOnMap && appMode === "map" ? "visible" : "none";
     for (const id of WK_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
-  }, [workup, workupOnMap, appMode, styleLoaded]);
+    const wvis = workup && workupWaterOnMap && appMode === "map" ? "visible" : "none";
+    for (const id of WK_WATER_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", wvis);
+  }, [workup, workupOnMap, workupWaterOnMap, appMode, styleLoaded]);
 
   // -------- zoom to the workup cohort (button in the Workup tab) --------
   useEffect(() => {
@@ -878,7 +896,13 @@ export function MapView() {
     const map = mapRef.current;
     const geo = useMapStore.getState().workup?.geo;
     if (!map || !geo) return;
-    const bb = geomsBbox(geo.features.map((f) => f.geometry));
+    // the water cohort reaches up to 50 mi: it is in the fit only when its own zoom is asked for
+    const water = workupZoom.water;
+    const feats = geo.features.filter((f) => {
+      const role = f.properties?.role as string | undefined;
+      return water ? role === "water_analog" || role === "location" : role !== "water_analog";
+    });
+    const bb = geomsBbox(feats.map((f) => f.geometry));
     // left padding clears the control panel; the workup window floats and can be dragged
     if (bb) map.fitBounds(bb, { padding: { left: 280, right: 60, top: 80, bottom: 60 }, duration: 600, maxZoom: 13 });
   }, [workupZoom, styleLoaded]);

@@ -104,3 +104,24 @@ def test_cohort_notes_not_covered_location_says_why():
     assert notes[1].startswith("Not covered (gate 23b): the water WOR fit found 0") and notes[1].endswith("ships.")
     kept = wk.cohort_notes({"coverage": "covered", "flags": flags[:1]}, [], [], [], None)
     assert kept == ["Thin cohort: 6 analogs where the run wants at least 10 (the run flagged it under_count and kept the forecast)."]
+
+
+def test_water_cohort_features_are_their_own_role_and_mark_the_overlap():
+    line = '{"type": "LineString", "coordinates": [[-103.5, 31.5], [-103.5, 31.53]]}'
+    rows = [{"rank": 1, "api10": "3002500001", "well_name": "A 1H", "water_label": "measured", "geom": line},
+            {"rank": 2, "api10": "4230100002", "well_name": "B 2H", "water_label": "measured", "geom": line},
+            {"rank": 3, "api10": "4230100003", "well_name": "C 3H", "water_label": "calculated", "geom": None}]
+    feats = wk.water_features(rows, {"4230100002"})
+    assert [f["properties"]["api10"] for f in feats] == ["3002500001", "4230100002"]  # no stick, no feature
+    assert {f["properties"]["role"] for f in feats} == {"water_analog"}  # never "analog": the oil / gas layers ignore it
+    assert [f["properties"]["also_analog"] for f in feats] == [False, True]
+    assert feats[0]["geometry"]["type"] == "LineString" and feats[0]["properties"]["label"] == "measured"
+    assert wk.water_features([], set()) == []
+
+
+def test_water_analog_sql_reads_the_water_table_and_a_stick_for_each_well():
+    q = " ".join(wk._WATER_ANALOGS_SQL.split())
+    assert "FROM box.location_water_analog a" in q and "a.run_id = :r AND a.location_id = :loc" in q
+    assert "ST_AsGeoJSON(COALESCE(el.wellstick_geom, w.wellstick_geom)) AS geom" in q
+    assert "el.stick_id = -(a.api10::bigint)" in q  # PDP rows carry stick_id = -(api10): the sign is never dropped
+    assert "box_econ" not in q

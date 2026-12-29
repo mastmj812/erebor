@@ -46,6 +46,7 @@ export function WorkupView() {
   const cache = useMapStore((s) => s.workupCache);
   const loading = useMapStore((s) => s.workupLoading);
   const onMap = useMapStore((s) => s.workupOnMap);
+  const waterOnMap = useMapStore((s) => s.workupWaterOnMap);
   const st = useMapStore;
   const [stream, setStream] = useState<WorkupStream>("oil");
   const [mode, setMode] = useState<"cum" | "rate">("cum");
@@ -75,6 +76,8 @@ export function WorkupView() {
   if (!wk || loading) return <div className="count">Loading the BOX workup…</div>;
 
   const L = wk.location;
+  // water analogs with a stick to draw (0 on an older backend, or a location with no water forecast)
+  const nWaterOnMap = wk.geo.features.filter((f) => f.properties?.role === "water_analog").length;
   const forecast = L.tier != null;
   const prev = prevId != null ? cache[prevId] : undefined;
 
@@ -90,8 +93,18 @@ export function WorkupView() {
         {L.tier === "provisional" && <span className="box-prov-badge">PROVISIONAL</span>}
         {L.tier === "validated" && <span className="wk-valid">{wk.refresh ? "calibrated" : "validated"}</span>}
         <div className="wk-actions">
-          <label><input type="checkbox" checked={onMap} onChange={() => st.getState().setWorkupOnMap(!onMap)} /> cohort on map</label>
-          <button className="link" onClick={() => { st.getState().setWorkupOnMap(true); st.getState().zoomToWorkup(); }}>zoom to cohort</button>
+          <label title="The oil / gas analog cohort (orange), the same-bench producers nearby that are not analogs (violet, dashed) and this location (cyan). Water has its own cohort: see the next box.">
+            <input type="checkbox" checked={onMap} onChange={() => st.getState().setWorkupOnMap(!onMap)} /> <span style={{ color: "#ea580c" }}>oil / gas cohort</span> on map
+          </label>
+          <button className="link" onClick={() => { st.getState().setWorkupOnMap(true); st.getState().zoomToWorkup(); }}>zoom</button>
+          {nWaterOnMap > 0 && (
+            <>
+              <label title="The WATER cohort (teal): the measured-water wells the water forecast was fitted on. A different, usually wider set than the oil / gas cohort; a well in both shows orange with a teal edge.">
+                <input type="checkbox" checked={waterOnMap} onChange={() => st.getState().setWorkupWaterOnMap(!waterOnMap)} /> <span style={{ color: "#0d9488" }}>water cohort</span> on map ({nWaterOnMap})
+              </label>
+              <button className="link" onClick={() => { st.getState().setWorkupWaterOnMap(true); st.getState().zoomToWorkup(true); }}>zoom</button>
+            </>
+          )}
           {prev && (
             <button className="link" onClick={() => open(prev.location.stick_id, prev.location.unique_id, true)}>
               ⇄ back to {prev.location.unique_id}
@@ -217,7 +230,9 @@ export function WorkupView() {
         <div className="count">
           Water: {wk.water.water_source === "measured" ? "WOR fitted on MEASURED-water analogs" : "calculated-water fallback (no measured analogs within 50 mi)"}
           {" "}({wk.water.n_water_analogs} analogs to {wk.water.water_radius_mi ?? "—"} mi{wk.water.water_thin ? ", thin" : ""}); cum-12 WOR {n2(wk.water.water_wor_cum12)}.
-          The water cohort differs from the oil / gas analogs above.
+          The water cohort differs from the oil / gas analogs above
+          {wk.water.n_also_oil_gas_analogs != null ? ` (${wk.water.n_also_oil_gas_analogs} of ${wk.water.n_water_analogs} are in both)` : ""}.
+          {nWaterOnMap > 0 ? " Tick “water cohort on map” above to see it." : ""}
         </div>
       )}
       <div className="count" style={{ marginTop: 6 }}>

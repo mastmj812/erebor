@@ -78,6 +78,8 @@ export interface LocationWorkup {
   water: {
     water_source: string | null; water_radius_mi: number | null; water_n_analogs: number | null; water_thin: boolean | null;
     water_wor_cum12: number | null; n_water_analogs: number; n_measured_curves: number;
+    // water analogs that have a stick to draw, and how many are also in the oil / gas cohort (absent on an older backend)
+    n_on_map?: number; n_also_oil_gas_analogs?: number;
   } | null;
   geo: GeoJSON.FeatureCollection;
 }

@@ -246,7 +246,11 @@ interface MapState {
   workupCache: Record<number, LocationWorkup>; // loaded this basin, so stepping back is instant
   workupLoading: boolean;
   workupOnMap: boolean;
-  workupZoom: { n: number } | null;
+  // The WATER cohort (measured-water analogs) drawn on the map: its own layer and toggle, off by
+  // default. It is a different, usually wider set than the oil / gas cohort (up to 50 mi).
+  workupWaterOnMap: boolean;
+  // a fresh object re-fires the zoom; water = fit the water cohort instead of the oil / gas one
+  workupZoom: { n: number; water: boolean } | null;
   // Runway tab: remaining BOX inventory life by operator (api/runway.ts).
   runwayCutoff: RwCutoff;
   runwayList: RwList | null;        // every operator of the basin
@@ -344,7 +348,8 @@ interface MapState {
   setWorkup: (w: LocationWorkup | null) => void;
   setWorkupLoading: (b: boolean) => void;
   setWorkupOnMap: (b: boolean) => void;
-  zoomToWorkup: () => void;
+  setWorkupWaterOnMap: (b: boolean) => void;
+  zoomToWorkup: (water?: boolean) => void;
 }
 
 // The basin's BOX record is a refresh run (December 2026 method: one calibration per bench, no validated / provisional
@@ -419,6 +424,7 @@ export const useMapStore = create<MapState>((set, get) => ({
   workupCache: {},
   workupLoading: false,
   workupOnMap: true,
+  workupWaterOnMap: false,
   workupZoom: null,
   runwayCutoff: "pv10",
   runwayList: null,
@@ -595,7 +601,8 @@ export const useMapStore = create<MapState>((set, get) => ({
     })),
   setWorkupLoading: (b) => set({ workupLoading: b }),
   setWorkupOnMap: (b) => set({ workupOnMap: b }),
-  zoomToWorkup: () => set((s) => ({ workupZoom: { n: (s.workupZoom?.n ?? 0) + 1 } })),
+  setWorkupWaterOnMap: (b) => set({ workupWaterOnMap: b }),
+  zoomToWorkup: (water = false) => set((s) => ({ workupZoom: { n: (s.workupZoom?.n ?? 0) + 1, water } })),
 }));
 
 export function basinBbox(meta: BasinMeta[], basin: string): [number, number, number, number] | null {

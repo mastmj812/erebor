@@ -231,10 +231,16 @@ WHERE la.run_id = :r AND la.location_id = :loc
 ORDER BY la.rank
 """
 
+# the WATER cohort (measured-water analogs, D107): a different, usually wider set than the oil / gas cohort above,
+# with each well's own stick so the map can draw it. The stick comes from erebor_locations where the well is one
+# of its PDP rows, else from curated.wells (a water analog can sit outside this basin's map rows).
 _WATER_ANALOGS_SQL = """
-SELECT a.api10, a.dist_ft, a.water_label, a.first_production, we.lateral_length_ft AS lateral_ft
+SELECT a.rank, a.api10, a.dist_ft, a.water_label, a.first_production, we.lateral_length_ft AS lateral_ft,
+       w.well_name, ST_AsGeoJSON(COALESCE(el.wellstick_geom, w.wellstick_geom)) AS geom
 FROM box.location_water_analog a
 LEFT JOIN curated.wells_enriched we ON we.api10 = a.api10
+LEFT JOIN curated.wells w ON w.api10 = a.api10
+LEFT JOIN curated.erebor_locations el ON el.stick_id = -(a.api10::bigint)
 WHERE a.run_id = :r AND a.location_id = :loc ORDER BY a.rank
 """
 
@@ -276,6 +282,19 @@ LIMIT :lim
 
 def _feature(geom: str | None, **props: Any) -> dict[str, Any] | None:
     return None if geom is None else {"type": "Feature", "geometry": json.loads(geom), "properties": props}
+
+
+def water_features(water_rows: list[dict[str, Any]], analog_api10s: set[str]) -> list[dict[str, Any]]:
+    """Map features for the WATER cohort (role ``water_analog``), one per water analog that has a stick. ``also_analog``
+    marks a well that is in the oil / gas cohort too, so the map can show the overlap. A well without a stick is left
+    off the map (the count in ``water.n_water_analogs`` still includes it)."""
+    out = []
+    for w in water_rows:
+        f = _feature(w.get("geom"), role="water_analog", api10=w["api10"], rank=w.get("rank"), name=w.get("well_name"),
+                     label=w.get("water_label"), also_analog=w["api10"] in analog_api10s)
+        if f:
+            out.append(f)
+    return out
 
 
 @router.get("/location")
@@ -396,6 +415,11 @@ def location(
             out["water"] = water_fields(srows["water"].get("params"), srows["water"].get("cum12"), srows.get("oil", {}).get("cum12"))
             out["water"]["n_water_analogs"] = len(water_rows)
             out["water"]["n_measured_curves"] = len(measured_water)
+            # the water cohort on the map: drawn only when the engineer asks for it (a separate layer and toggle)
+            wf = water_features(water_rows, {a["api10"] for a in analogs})
+            out["geo"]["features"].extend(wf)
+            out["water"]["n_on_map"] = len(wf)
+            out["water"]["n_also_oil_gas_analogs"] = sum(1 for w in water_rows if w["api10"] in {a["api10"] for a in analogs})
         months: dict[str, list[float]] = {s: [0.0] * K_MONTHS for s in SERIES_STREAMS}
         for m in session.execute(text(_MONTHS_SQL), {"r": r, "loc": row["location_id"], "k": K_MONTHS}).mappings():
             if m["stream"] in months and 1 <= m["month_no"] <= K_MONTHS:
